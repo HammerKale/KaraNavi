@@ -1,12 +1,25 @@
-# KaraNavi
-
-专为 **Bilibili收藏夹点歌与TV投屏** 打造的 Android 伴侣应用。
+<div align="center">
+  <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp" width="96" height="96" alt="KaraNavi Logo" />
+  <h1>KaraNavi</h1>
+  <p>专为 <strong>Bilibili收藏夹点歌与TV投屏</strong> 打造的 Android 伴侣应用</p>
+  <p>
+    <a href="https://github.com/HammerKale/KaraNavi/releases"><img src="https://img.shields.io/github/v/release/HammerKale/KaraNavi?color=FF6699&label=Release" alt="Latest Release" /></a>
+    <img src="https://img.shields.io/badge/Android-7.0%2B-00AEEC" alt="Android 7.0+" />
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-CC%20BY--NC%204.0-FFB800" alt="License" /></a>
+  </p>
+</div>
 
 作者是重度投屏K歌爱好者，但是面对收藏夹里几百个歌名/歌手格式、原唱/伴奏顺序各异的卡拉OK视频点歌的时候总是很头疼。就算善用搜索功能，还是解决不了多分P合集视频选具体一首时的繁琐操作。
 
 本项目就解决这个问题，整理杂乱的Bilibili卡拉OK收藏夹，让投屏K歌的体验贴近原生KTV点歌。
 
 本项目代码100%由Gemini 3.8 Flash/Gemini 4 Hydrogen/Gemini 4 Neon产出。
+
+## 下载与安装
+
+- **系统要求**：Android 7.0（API 24）及以上。
+- **直接安装**：前往 [Releases 页面](https://github.com/HammerKale/KaraNavi/releases) 下载最新签名版 `KaraNavi-v*.apk` 安装即可。
+- **自行构建**：克隆仓库后使用 JDK 17 运行 `./gradlew assembleDebug`（或配置根目录 `keystore.properties` 后运行 `./gradlew assembleRelease`）。
 
 ---
 

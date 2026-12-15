@@ -1,9 +1,32 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
   alias(libs.plugins.kotlin.serialization)
   alias(libs.plugins.ksp)
 }
+
+val keystoreProps = Properties().apply {
+  val f = rootProject.file("keystore.properties")
+  if (f.isFile) {
+    f.inputStream().use { load(it) }
+  }
+}
+
+val releaseStoreFilePath = keystoreProps.getProperty("storeFile")
+  ?: System.getenv("KARANAVI_KEYSTORE_PATH")
+val releaseStoreFile = releaseStoreFilePath?.let { rootProject.file(it) }?.takeIf { it.isFile }
+val releaseStorePassword = keystoreProps.getProperty("storePassword")
+  ?: System.getenv("KARANAVI_KEYSTORE_PASSWORD")
+val releaseKeyAlias = keystoreProps.getProperty("keyAlias")
+  ?: System.getenv("KARANAVI_KEY_ALIAS")
+val releaseKeyPassword = keystoreProps.getProperty("keyPassword")
+  ?: System.getenv("KARANAVI_KEY_PASSWORD")
+val hasReleaseSigning = releaseStoreFile != null &&
+  !releaseStorePassword.isNullOrBlank() &&
+  !releaseKeyAlias.isNullOrBlank() &&
+  !releaseKeyPassword.isNullOrBlank()
 
 android {
   namespace = "com.karanavi.app"
@@ -13,7 +36,18 @@ android {
     minSdk = 24
     targetSdk = 35
     versionCode = 1
-    versionName = "1.0"
+    versionName = "1.0.0"
+  }
+
+  signingConfigs {
+    if (hasReleaseSigning) {
+      create("release") {
+        storeFile = releaseStoreFile
+        storePassword = releaseStorePassword
+        keyAlias = releaseKeyAlias
+        keyPassword = releaseKeyPassword
+      }
+    }
   }
 
   buildTypes {
@@ -21,6 +55,9 @@ android {
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      if (hasReleaseSigning) {
+        signingConfig = signingConfigs.getByName("release")
+      }
     }
   }
   compileOptions {
