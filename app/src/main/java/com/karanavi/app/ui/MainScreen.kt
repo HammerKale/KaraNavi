@@ -1,0 +1,395 @@
+package com.karanavi.app.ui
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.ui.NavDisplay
+import com.karanavi.app.cast.DlnaCastManager
+import com.karanavi.app.ui.components.CastStatusBanner
+import com.karanavi.app.ui.components.DlnaDevicePickerSheet
+import com.karanavi.app.ui.components.LocalBottomBarInset
+import com.karanavi.app.ui.screen.category.CategoryScreen
+import com.karanavi.app.ui.screen.category.CategoryViewModel
+import com.karanavi.app.ui.screen.history.HistoryScreen
+import com.karanavi.app.ui.screen.history.HistoryViewModel
+import com.karanavi.app.ui.screen.home.HomeScreen
+import com.karanavi.app.ui.screen.home.HomeViewModel
+import com.karanavi.app.ui.screen.playlist.PlaylistScreen
+import com.karanavi.app.ui.screen.playlist.PlaylistViewModel
+import com.karanavi.app.ui.screen.settings.SettingsScreen
+import com.karanavi.app.ui.screen.settings.SettingsViewModel
+import com.karanavi.app.ui.util.AppTransitions
+import com.karanavi.app.ui.util.BiliPlayerLauncher
+
+enum class MainTab(val label: String, val icon: ImageVector) {
+    HOME("点歌", Icons.Rounded.LibraryMusic),
+    CATEGORY("分类", Icons.Rounded.Category),
+    PLAYLIST("歌单", Icons.AutoMirrored.Rounded.QueueMusic),
+    HISTORY("历史", Icons.Rounded.History)
+}
+
+private sealed interface AppRoute {
+    data object MainTabs : AppRoute
+    data object Settings : AppRoute
+}
+
+@Composable
+fun MainScreen(
+    homeViewModel: HomeViewModel,
+    categoryViewModel: CategoryViewModel,
+    playlistViewModel: PlaylistViewModel,
+    historyViewModel: HistoryViewModel,
+    settingsViewModel: SettingsViewModel
+) {
+    var currentTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
+    val backStack = remember { mutableStateListOf<AppRoute>(AppRoute.MainTabs) }
+
+    fun pushRoute(route: AppRoute) {
+        if (backStack.lastOrNull() != route) {
+            backStack.add(route)
+        }
+    }
+
+    fun popRoute() {
+        if (backStack.size > 1) {
+            backStack.removeAt(backStack.lastIndex)
+        }
+    }
+
+    val castManager = remember { BiliPlayerLauncher.castManager }
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            NavDisplay(
+                backStack = backStack,
+                onBack = { popRoute() },
+                modifier = Modifier.fillMaxSize(),
+                transitionSpec = { AppTransitions.pushForward() },
+                popTransitionSpec = { AppTransitions.popBackward() },
+                predictivePopTransitionSpec = { _ -> AppTransitions.popBackward() },
+                entryProvider = { route ->
+                    when (route) {
+                        is AppRoute.MainTabs -> NavEntry(route) {
+                            MainTabsShell(
+                                currentTab = currentTab,
+                                onSelectTab = { currentTab = it },
+                                homeViewModel = homeViewModel,
+                                categoryViewModel = categoryViewModel,
+                                playlistViewModel = playlistViewModel,
+                                historyViewModel = historyViewModel,
+                                castManager = castManager,
+                                onNavigateToSettings = { pushRoute(AppRoute.Settings) }
+                            )
+                        }
+                        is AppRoute.Settings -> NavEntry(route) {
+                            SettingsScreen(
+                                viewModel = settingsViewModel,
+                                onBack = { popRoute() }
+                            )
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    if (castManager != null) {
+        DlnaDevicePickerHost(castManager = castManager)
+    }
+}
+
+@Composable
+private fun DlnaDevicePickerHost(castManager: DlnaCastManager) {
+    val castState by castManager.castState.collectAsStateWithLifecycle()
+    if (!castState.showDevicePicker) return
+    val playTargetMode by castManager.playTargetMode.collectAsStateWithLifecycle()
+    val castQualityPreference by castManager.castQualityPreference.collectAsStateWithLifecycle()
+    DlnaDevicePickerSheet(
+        castState = castState,
+        playTargetMode = playTargetMode,
+        castQualityPreference = castQualityPreference,
+        onSelectPlayTargetMode = { mode -> castManager.setPlayTargetMode(mode) },
+        onSelectCastQuality = { pref -> castManager.setCastQualityPreference(pref) },
+        onScanClick = { castManager.scanDevices() },
+        onSelectDevice = { device -> castManager.selectDevice(device) },
+        onAddManualDevice = { name, url -> castManager.addManualDevice(name, url) },
+        onDismiss = { castManager.dismissDevicePicker() }
+    )
+}
+
+@Composable
+private fun CastStatusBannerHost(
+    castManager: DlnaCastManager,
+    hideFractionState: State<Float>,
+    bannerSlideDistancePx: Float
+) {
+    val context = LocalContext.current
+    val castState by castManager.castState.collectAsStateWithLifecycle()
+    CastStatusBanner(
+        castState = castState,
+        onTogglePauseResume = { castManager.togglePauseResume() },
+        onStop = { castManager.stopCast() },
+        onOpenDevicePicker = { castManager.openDevicePicker() },
+        onFallbackBilibili = { song, pageNum ->
+            BiliPlayerLauncher.openInBilibiliClient(context, song, pageNum)
+        },
+        onDismissFeedback = { castManager.clearFeedback() },
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                translationY = hideFractionState.value * bannerSlideDistancePx
+            }
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    )
+}
+
+@Composable
+private fun MainTabsShell(
+    currentTab: MainTab,
+    onSelectTab: (MainTab) -> Unit,
+    homeViewModel: HomeViewModel,
+    categoryViewModel: CategoryViewModel,
+    playlistViewModel: PlaylistViewModel,
+    historyViewModel: HistoryViewModel,
+    castManager: DlnaCastManager?,
+    onNavigateToSettings: () -> Unit
+) {
+    val isHomeSelectionMode by homeViewModel.isSelectionMode.collectAsStateWithLifecycle()
+    val saveableStateHolder = rememberSaveableStateHolder()
+
+    // 将各页滚动状态提升至此，确保跨 Tab 切换后保留位置，重复点击当前 Tab 时精准回顶
+    val homeListState = rememberLazyListState()
+    val categoryTreeListState = rememberLazyListState()
+    val categoryMergeListState = rememberLazyListState()
+    val categoryDetailListState = rememberLazyListState()
+    val playlistListState = rememberLazyListState()
+    val playlistDetailListState = rememberLazyListState()
+    val historyListState = rememberLazyListState()
+
+    var homeScrollToTopTrigger by remember { mutableIntStateOf(0) }
+    var categoryScrollToTopTrigger by remember { mutableIntStateOf(0) }
+    var playlistScrollToTopTrigger by remember { mutableIntStateOf(0) }
+    var historyScrollToTopTrigger by remember { mutableIntStateOf(0) }
+
+    var isBottomBarVisible by remember { mutableStateOf(true) }
+    val scrollDeltaHolder = remember { object { var value = 0f } }
+    val scrollThresholdPx = with(LocalDensity.current) { 12.dp.toPx() }
+
+    val catSel by categoryViewModel.selectedCategory.collectAsStateWithLifecycle()
+    val catArtist by categoryViewModel.selectedArtistKey.collectAsStateWithLifecycle()
+    val catUncat by categoryViewModel.viewingUncategorized.collectAsStateWithLifecycle()
+    val plSelId by playlistViewModel.selectedPlaylistId.collectAsStateWithLifecycle()
+
+    LaunchedEffect(currentTab, catSel, catArtist, catUncat, plSelId) {
+        isBottomBarVisible = true
+        scrollDeltaHolder.value = 0f
+    }
+
+    val activeListState = when (currentTab) {
+        MainTab.HOME -> homeListState
+        MainTab.CATEGORY -> if (catSel != null || catArtist != null || catUncat) {
+            categoryDetailListState
+        } else {
+            categoryTreeListState
+        }
+        MainTab.PLAYLIST -> if (plSelId != null) playlistDetailListState else playlistListState
+        MainTab.HISTORY -> historyListState
+    }
+
+    // 使用 snapshotFlow 仅观察当前活跃列表是否到顶，避免组合阶段订阅 7 个 LazyListState.canScrollBackward
+    LaunchedEffect(activeListState) {
+        snapshotFlow { !activeListState.canScrollBackward }
+            .distinctUntilChanged()
+            .collect { atTop ->
+                if (atTop) {
+                    isBottomBarVisible = true
+                }
+            }
+    }
+
+    val bottomBarScrollConnection = remember(scrollThresholdPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                val dy = available.y
+                if (dy == 0f) return Offset.Zero
+                if ((dy < 0f && scrollDeltaHolder.value > 0f) || (dy > 0f && scrollDeltaHolder.value < 0f)) {
+                    scrollDeltaHolder.value = 0f
+                }
+                scrollDeltaHolder.value += dy
+                if (scrollDeltaHolder.value < -scrollThresholdPx && isBottomBarVisible) {
+                    isBottomBarVisible = false
+                    scrollDeltaHolder.value = 0f
+                } else if (scrollDeltaHolder.value > scrollThresholdPx && !isBottomBarVisible) {
+                    isBottomBarVisible = true
+                    scrollDeltaHolder.value = 0f
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    val showBottomBar = isBottomBarVisible && !(currentTab == MainTab.HOME && isHomeSelectionMode)
+    val density = LocalDensity.current
+    val navBarInsetDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val navBarInsetPx = with(density) { navBarInsetDp.toPx() }
+    var navBarHeightPx by remember { mutableFloatStateOf(with(density) { 80.dp.toPx() } + navBarInsetPx) }
+    val bottomBarHideFractionState = animateFloatAsState(
+        targetValue = if (showBottomBar) 0f else 1f,
+        animationSpec = tween(durationMillis = 220),
+        label = "bottomBarHideFraction"
+    )
+    val bottomOverlayInsetDp = 80.dp + navBarInsetDp
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.statusBars
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .nestedScroll(bottomBarScrollConnection)
+        ) {
+            CompositionLocalProvider(LocalBottomBarInset provides bottomOverlayInsetDp) {
+                AnimatedContent(
+                    targetState = currentTab,
+                    transitionSpec = {
+                        AppTransitions.peerTab(targetState.ordinal, initialState.ordinal)
+                    },
+                    label = "mainTabTransition"
+                ) { tab ->
+                    saveableStateHolder.SaveableStateProvider(key = tab.name) {
+                        when (tab) {
+                            MainTab.HOME -> HomeScreen(
+                                viewModel = homeViewModel,
+                                onNavigateToSettings = onNavigateToSettings,
+                                listState = homeListState,
+                                scrollToTopTrigger = homeScrollToTopTrigger
+                            )
+                            MainTab.CATEGORY -> CategoryScreen(
+                                viewModel = categoryViewModel,
+                                treeListState = categoryTreeListState,
+                                mergeListState = categoryMergeListState,
+                                detailListState = categoryDetailListState,
+                                scrollToTopTrigger = categoryScrollToTopTrigger
+                            )
+                            MainTab.PLAYLIST -> PlaylistScreen(
+                                viewModel = playlistViewModel,
+                                listState = playlistListState,
+                                detailListState = playlistDetailListState,
+                                scrollToTopTrigger = playlistScrollToTopTrigger
+                            )
+                            MainTab.HISTORY -> HistoryScreen(
+                                viewModel = historyViewModel,
+                                listState = historyListState,
+                                scrollToTopTrigger = historyScrollToTopTrigger
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 底部栏与投屏条叠加于内容层之上，仅在绘制阶段通过 graphicsLayer 位移，滚动隐藏/显示时零重测零布局抖动
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+            ) {
+                if (castManager != null) {
+                    CastStatusBannerHost(
+                        castManager = castManager,
+                        hideFractionState = bottomBarHideFractionState,
+                        bannerSlideDistancePx = (navBarHeightPx - navBarInsetPx).coerceAtLeast(0f)
+                    )
+                }
+                NavigationBar(
+                    modifier = Modifier
+                        .onSizeChanged { size ->
+                            if (size.height > 0) navBarHeightPx = size.height.toFloat()
+                        }
+                        .graphicsLayer {
+                            val fraction = bottomBarHideFractionState.value
+                            translationY = fraction * navBarHeightPx
+                            alpha = (1f - fraction * 0.35f).coerceIn(0f, 1f)
+                        }
+                ) {
+                    MainTab.entries.forEach { tab ->
+                        NavigationBarItem(
+                            selected = currentTab == tab,
+                            onClick = {
+                                isBottomBarVisible = true
+                                scrollDeltaHolder.value = 0f
+                                if (currentTab == tab) {
+                                    when (tab) {
+                                        MainTab.HOME -> homeScrollToTopTrigger++
+                                        MainTab.CATEGORY -> categoryScrollToTopTrigger++
+                                        MainTab.PLAYLIST -> playlistScrollToTopTrigger++
+                                        MainTab.HISTORY -> historyScrollToTopTrigger++
+                                    }
+                                } else {
+                                    onSelectTab(tab)
+                                }
+                            },
+                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                            label = { Text(tab.label) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

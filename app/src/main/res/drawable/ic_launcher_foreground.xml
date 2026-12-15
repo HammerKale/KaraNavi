@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 粉色行星星环（后半段在麦头背后自动收口，避免从赤道缝隙透出） -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="24">
+        <path
+            android:pathData="M71.15,45.85 A28.5,10.2 0 1,1 45.67,44.24"
+            android:strokeWidth="3.3"
+            android:strokeColor="#FF6699"
+            android:strokeLineCap="butt" />
+    </group>
+
+    <!-- 天蓝色行星星环（后半段在麦头背后自动收口） -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="66">
+        <path
+            android:pathData="M62.50,44.30 A27.5,10.2 0 1,1 36.69,46.07"
+            android:strokeWidth="3.3"
+            android:strokeColor="#00AEEC"
+            android:strokeLineCap="butt" />
+    </group>
+
+    <!-- 45° 斜置单色球头动圈麦克风（真实赤道缝隙与握柄按键镂空） -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="45">
+        <path
+            android:fillColor="#ECEEF4"
+            android:pathData="M42.89,39.8 A11.2,11.2 0 0,1 65.11,39.8 Z" />
+        <path
+            android:fillColor="#ECEEF4"
+            android:pathData="M65.11,42.6 A11.2,11.2 0 0,1 42.89,42.6 Z" />
+        <path
+            android:fillColor="#ECEEF4"
+            android:fillType="evenOdd"
+            android:pathData="M48.2,54.8 L59.8,54.8 L57.3,75.5 A3.3,3.3 0 0,1 50.7,75.5 Z M54.0,60.4 A1.3,1.3 0 0,1 55.3,61.7 V63.9 A1.3,1.3 0 0,1 54.0,65.2 A1.3,1.3 0 0,1 52.7,63.9 V61.7 A1.3,1.3 0 0,1 54.0,60.4 Z" />
+    </group>
+
+    <!-- 粉色星环前半段（穿插隔离边 + 前景弧） -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="24">
+        <path
+            android:pathData="M79.8,58.3 A28.5,10.2 0 0,1 28.2,58.3"
+            android:strokeWidth="6.8"
+            android:strokeColor="#101218"
+            android:strokeLineCap="butt" />
+        <path
+            android:pathData="M82.0,55.8 A28.5,10.2 0 0,1 26.0,55.8"
+            android:strokeWidth="3.3"
+            android:strokeColor="#FF6699"
+            android:strokeLineCap="round" />
+    </group>
+
+    <!-- 天蓝色星环前半段（穿插隔离边 + 前景弧） -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="66">
+        <path
+            android:pathData="M78.9,58.3 A27.5,10.2 0 0,1 29.1,58.3"
+            android:strokeWidth="6.8"
+            android:strokeColor="#101218"
+            android:strokeLineCap="butt" />
+        <path
+            android:pathData="M81.0,55.8 A27.5,10.2 0 0,1 27.0,55.8"
+            android:strokeWidth="3.3"
+            android:strokeColor="#00AEEC"
+            android:strokeLineCap="round" />
+    </group>
+
+    <!-- 金色十字星芒点缀 (#FFB800) -->
+    <path
+        android:fillColor="#FFB800"
+        android:pathData="M76.5,23.8 Q76.5,31.0 83.7,31.0 Q76.5,31.0 76.5,38.2 Q76.5,31.0 69.3,31.0 Q76.5,31.0 76.5,23.8 Z" />
+    <path
+        android:fillColor="#FFB800"
+        android:pathData="M28.5,52.5 Q28.5,57.3 33.3,57.3 Q28.5,57.3 28.5,62.1 Q28.5,57.3 23.7,57.3 Q28.5,57.3 28.5,52.5 Z" />
+    <path
+        android:fillColor="#FFB800"
+        android:pathData="M76.0,72.5 Q76.0,76.5 80.0,76.5 Q76.0,76.5 76.0,80.5 Q76.0,76.5 72.0,76.5 Q76.0,76.5 76.0,72.5 Z" />
+</vector>

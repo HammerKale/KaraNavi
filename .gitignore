@@ -1,0 +1,39 @@
+# Gradle & Build outputs
+.gradle/
+.kotlin/
+build/
+**/build/
+/captures
+.externalNativeBuild/
+.cxx/
+
+# Local environment & signing secrets
+local.properties
+keystore.properties
+*.jks
+*.keystore
+*.p12
+.env
+.env.*
+
+# Packaged artifacts
+*.apk
+*.aab
+*.apks
+
+# IDE, AI tools & OS files
+.idea/
+*.iml
+.vscode/
+.claude/
+.DS_Store
+Thumbs.db
+*.log
+*.hprof
+
+# Personal exports / local caches (prevent accidental upload of user library or cookies)
+karanavi_*.json
+karanavi_ai_prompts*.txt
+bilifav_*.json
+bilifav_ai_prompts*.txt
+*cookie*.txt

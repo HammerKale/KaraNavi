@@ -1,0 +1,434 @@
+package com.karanavi.app.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.karanavi.app.data.db.model.SongItem
+import com.karanavi.app.domain.model.SongLanguage
+import com.karanavi.app.ui.theme.StarGold
+import com.karanavi.app.ui.util.BiliPlayerLauncher
+
+private val SongCardShape = RoundedCornerShape(6.dp)
+private val SongPageBadgeShape = RoundedCornerShape(4.dp)
+private val SongActionButtonShape = RoundedCornerShape(8.dp)
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun SongCard(
+    song: SongItem,
+    onPlayDefault: () -> Unit,
+    onPlayOffVocal: () -> Unit = onPlayDefault,
+    onPlayOnVocal: () -> Unit = onPlayDefault,
+    onStarClick: () -> Unit,
+    onEditClick: () -> Unit,
+    onAddToPlaylistClick: (() -> Unit)? = null,
+    onRemoveFromPlaylistClick: (() -> Unit)? = null,
+    onRemoveFromHistoryClick: (() -> Unit)? = null,
+    onDeleteClick: (() -> Unit)? = null,
+    allowEdit: Boolean = true,
+    isSelectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    onToggleSelect: () -> Unit = {},
+    showSelectAllParts: Boolean = false,
+    onSelectAllParts: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val showCover = LocalShowSongCovers.current
+    var showMenu by remember { mutableStateOf(false) }
+
+    val containerColor = if (isSelectionMode && isSelected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(SongCardShape)
+            .combinedClickable(
+                onClick = if (isSelectionMode) onToggleSelect else onPlayDefault,
+                onLongClick = when {
+                    isSelectionMode -> onToggleSelect
+                    allowEdit -> onEditClick
+                    else -> null
+                }
+            ),
+        shape = SongCardShape,
+        color = containerColor,
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+        tonalElevation = 0.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = if (!isSelectionMode && showCover) 10.dp else 4.dp,
+                    end = 6.dp,
+                    top = 8.dp,
+                    bottom = 8.dp
+                ),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (isSelectionMode) {
+                Checkbox(
+                    checked = isSelected,
+                    onCheckedChange = { onToggleSelect() },
+                    modifier = Modifier.size(44.dp)
+                )
+            } else if (showCover) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 52.dp, height = 36.dp)
+                        .clip(SongCardShape)
+                        .then(
+                            if (song.isStarred) {
+                                Modifier.border(1.2.dp, StarGold, SongCardShape)
+                            } else {
+                                Modifier.border(
+                                    0.5.dp,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                    SongCardShape
+                                )
+                            }
+                        )
+                        .semantics {
+                            contentDescription = if (song.isStarred) "取消收藏" else "设为收藏"
+                        }
+                        .clickable(onClick = onStarClick)
+                ) {
+                    BiliCoverImage(
+                        url = song.videoCoverUrl,
+                        contentDescription = null,
+                        widthPx = 192,
+                        heightPx = 120,
+                        placeholderIconSize = 16.dp,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    if (song.isStarred) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(2.dp)
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.68f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Star,
+                                contentDescription = null,
+                                tint = StarGold,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
+                    }
+                }
+            } else {
+                IconButton(
+                    onClick = onStarClick,
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    Icon(
+                        imageVector = if (song.isStarred) Icons.Rounded.Star else Icons.Outlined.StarOutline,
+                        contentDescription = if (song.isStarred) "取消收藏" else "设为收藏",
+                        tint = if (song.isStarred) StarGold else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(if (!isSelectionMode && showCover) 10.dp else 4.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (song.pageCount > 1 && !song.hasVocalVariants) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = SongPageBadgeShape,
+                            modifier = Modifier.padding(end = 6.dp)
+                        ) {
+                            Text(
+                                text = "P${song.pageNum}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = song.cleanSongName,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                val subtitleText = remember(song.cleanArtist, song.minCategoryName, song.language) {
+                    buildString {
+                        song.cleanArtist?.takeIf { it.isNotBlank() }?.let { append(it) }
+                        song.minCategoryName?.takeIf { it.isNotBlank() }?.let {
+                            if (isNotEmpty()) append(" · ")
+                            append(it)
+                        }
+                        song.language?.takeIf { it.isNotBlank() && it != SongLanguage.MANDARIN.label }?.let {
+                            if (isNotEmpty()) append(" · ")
+                            append(it)
+                        }
+                    }
+                }
+                if (subtitleText.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = subtitleText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (!isSelectionMode) {
+                Spacer(modifier = Modifier.width(6.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (song.hasVocalVariants) {
+                        VocalTrackPill(
+                            text = "伴奏",
+                            emphasized = true,
+                            onClick = onPlayOffVocal
+                        )
+                        VocalTrackPill(
+                            text = "原唱",
+                            emphasized = false,
+                            onClick = onPlayOnVocal
+                        )
+                    } else {
+                        FilledTonalIconButton(
+                            onClick = onPlayDefault,
+                            modifier = Modifier.size(40.dp),
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "播放",
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+
+                    Box {
+                        IconButton(
+                            onClick = { showMenu = true },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "更多操作",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        if (showMenu) {
+                            DropdownMenu(
+                                expanded = true,
+                                onDismissRequest = { showMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("跳转到Bilibili") },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null) },
+                                    onClick = {
+                                        showMenu = false
+                                        BiliPlayerLauncher.openInBilibiliClient(
+                                            context = context,
+                                            song = song,
+                                            pageNumToPlay = resolveDefaultPlayPage(song)
+                                        )
+                                    }
+                                )
+                                if (onAddToPlaylistClick != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("添加到歌单") },
+                                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null) },
+                                        onClick = {
+                                            showMenu = false
+                                            onAddToPlaylistClick()
+                                        }
+                                    )
+                                }
+                                if (allowEdit) {
+                                    DropdownMenuItem(
+                                        text = { Text("编辑歌曲信息") },
+                                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                                        onClick = {
+                                            showMenu = false
+                                            onEditClick()
+                                        }
+                                    )
+                                }
+                                if (onRemoveFromPlaylistClick != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("从当前歌单移出", color = MaterialTheme.colorScheme.error) },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Rounded.DeleteOutline,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.error
+                                            )
+                                        },
+                                        onClick = {
+                                            showMenu = false
+                                            onRemoveFromPlaylistClick()
+                                        }
+                                    )
+                                }
+                                if (onRemoveFromHistoryClick != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("删除点歌记录", color = MaterialTheme.colorScheme.error) },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Rounded.DeleteOutline,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.error
+                                            )
+                                        },
+                                        onClick = {
+                                            showMenu = false
+                                            onRemoveFromHistoryClick()
+                                        }
+                                    )
+                                }
+                                if (onDeleteClick != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("删除条目", color = MaterialTheme.colorScheme.error) },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Rounded.DeleteOutline,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.error
+                                            )
+                                        },
+                                        onClick = {
+                                            showMenu = false
+                                            onDeleteClick()
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (showSelectAllParts) {
+                Spacer(modifier = Modifier.width(8.dp))
+                OutlinedButton(
+                    onClick = onSelectAllParts,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    shape = SongActionButtonShape,
+                    modifier = Modifier.height(28.dp)
+                ) {
+                    Text(text = "选全P", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VocalTrackPill(
+    text: String,
+    emphasized: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = SongCardShape,
+        color = if (emphasized) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        modifier = Modifier.semantics { contentDescription = "播放$text" }
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Medium,
+                color = if (emphasized) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+        }
+    }
+}
