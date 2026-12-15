@@ -3,7 +3,7 @@
   <h1>KaraNavi</h1>
   <p>专为 <strong>Bilibili收藏夹点歌与TV投屏</strong> 打造的 Android 伴侣应用</p>
   <p>
-    <a href="https://github.com/HammerKale/KaraNavi/releases"><img src="https://img.shields.io/github/v/release/HammerKale/KaraNavi?color=FF6699&label=Release" alt="Latest Release" /></a>
+    <a href="https://github.com/HammerKale/KaraNavi/releases/latest"><img src="https://img.shields.io/github/v/release/HammerKale/KaraNavi?display_name=tag&color=FF6699&label=Release" alt="Latest Release" /></a>
     <img src="https://img.shields.io/badge/Android-7.0%2B-00AEEC" alt="Android 7.0+" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-CC%20BY--NC%204.0-FFB800" alt="License" /></a>
   </p>
