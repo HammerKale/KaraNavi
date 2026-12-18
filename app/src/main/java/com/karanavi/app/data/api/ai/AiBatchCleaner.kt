@@ -1,6 +1,10 @@
 package com.karanavi.app.data.api.ai
 
 import com.karanavi.app.data.api.ApiClient
+import com.karanavi.app.domain.sync.AiSongCleanerGateway
+import com.karanavi.app.domain.sync.CleanedSongResult
+import com.karanavi.app.domain.sync.SongCleanInput
+import com.karanavi.app.domain.sync.SyncAiConfig
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -9,19 +13,65 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-data class SongToClean(
-    val id: Long,
-    val rawTitle: String,
-    val tags: List<String> = emptyList()
-)
+typealias SongToClean = SongCleanInput
 
-object AiBatchCleaner {
-    private val json get() = ApiClient.sharedJson
+class AiBatchCleaner(
+    private val openAiClient: OpenAiCompatibleClient = OpenAiCompatibleClient()
+) : AiSongCleanerGateway {
 
+    override suspend fun cleanBatch(
+        config: SyncAiConfig,
+        items: List<SongCleanInput>,
+        logger: (String) -> Unit
+    ): Map<Long, CleanedSongResult> = cleanBatch(
+        baseUrl = config.baseUrl,
+        apiKey = config.apiKey,
+        model = config.model,
+        items = items,
+        logger = logger
+    )
     /**
-     * 构造统一的 LLM 曲目清洗提示词（API 自动调用与手动对话式清洗共用）
+     * 批量清洗分块列表，支持高度容错解析
      */
-    fun buildCleaningPrompt(items: List<SongToClean>): String {
+    suspend fun cleanBatch(
+        baseUrl: String,
+        apiKey: String,
+        model: String,
+        items: List<SongToClean>,
+        logger: (String) -> Unit = {}
+    ): Map<Long, AiCleanedSong> {
+        if (items.isEmpty()) return emptyMap()
+
+        val prompt = buildCleaningPrompt(items)
+
+        logger("Requesting AI clean for ${items.size} items with model $model at $baseUrl")
+
+        val rawResponse = openAiClient.chatCompletion(
+            baseUrl = baseUrl,
+            apiKey = apiKey,
+            model = model,
+            prompt = prompt
+        )
+
+        if (rawResponse.isNullOrBlank()) {
+            logger("AI returned blank response")
+            return emptyMap()
+        }
+
+        logger("AI response length: ${rawResponse.length}")
+
+        val parsedList = parseAiJsonSafely(rawResponse, logger)
+        logger("Successfully parsed ${parsedList.size} items from AI response")
+        return parsedList.associateBy { it.id }
+    }
+
+    companion object {
+        private val json get() = ApiClient.sharedJson
+
+        /**
+         * 构造统一的 LLM 曲目清洗提示词（API 自动调用与手动对话式清洗共用）
+         */
+        fun buildCleaningPrompt(items: List<SongToClean>): String {
         val jsonInput = buildJsonArray {
             items.forEach { item ->
                 add(buildJsonObject {
@@ -83,45 +133,10 @@ $jsonInput
   ]
 }
 """.trimIndent()
-    }
-
-    /**
-     * 批量清洗分块列表，支持高度容错解析
-     */
-    suspend fun cleanBatch(
-        baseUrl: String,
-        apiKey: String,
-        model: String,
-        items: List<SongToClean>,
-        logger: (String) -> Unit = {}
-    ): Map<Long, AiCleanedSong> {
-        if (items.isEmpty()) return emptyMap()
-
-        val prompt = buildCleaningPrompt(items)
-
-        logger("Requesting AI clean for ${items.size} items with model $model at $baseUrl")
-
-        val rawResponse = OpenAiCompatibleClient.chatCompletion(
-            baseUrl = baseUrl,
-            apiKey = apiKey,
-            model = model,
-            prompt = prompt
-        )
-
-        if (rawResponse.isNullOrBlank()) {
-            logger("AI returned blank response")
-            return emptyMap()
         }
 
-        logger("AI response length: ${rawResponse.length}")
-
-        val parsedList = parseAiJsonSafely(rawResponse, logger)
-        logger("Successfully parsed ${parsedList.size} items from AI response")
-        return parsedList.associateBy { it.id }
-    }
-
-    /**
-     * 强容错 JSON 提取器：
+        /**
+         * 强容错 JSON 提取器：
      * 1. 自动剥离 ```json 等 markdown 标记及周围对话说明文字；
      * 2. 兼容单个或连续多个 {"items": [...]} / [...] JSON 块；
      * 3. 兼容 id 字段为整型或字符串；
@@ -286,5 +301,6 @@ $jsonInput
             }
         }
         return result
+    }
     }
 }

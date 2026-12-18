@@ -12,8 +12,10 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import com.karanavi.app.KaraNaviApp
 import com.karanavi.app.data.repository.AiConfig
-import com.karanavi.app.data.repository.FavoriteRepository
-import com.karanavi.app.data.repository.UserPreferencesRepository
+import com.karanavi.app.data.repository.AppPreferencesStore
+import com.karanavi.app.data.repository.FolderRepository
+import com.karanavi.app.data.repository.LibrarySyncOrchestrator
+import com.karanavi.app.data.repository.SyncStateHolder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,8 +25,9 @@ import kotlinx.coroutines.launch
 
 class SyncService : Service() {
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private lateinit var repository: FavoriteRepository
-    private lateinit var preferencesRepository: UserPreferencesRepository
+    private lateinit var syncOrchestrator: LibrarySyncOrchestrator
+    private lateinit var preferencesStore: AppPreferencesStore
+    private lateinit var syncStateHolder: SyncStateHolder
     private lateinit var notificationManager: NotificationManager
 
     companion object {
@@ -40,8 +43,8 @@ class SyncService : Service() {
             context: Context,
             mediaId: Long,
             apiKey: String = "",
-            baseUrl: String = UserPreferencesRepository.DEFAULT_AI_BASE_URL,
-            model: String = UserPreferencesRepository.DEFAULT_AI_MODEL
+            baseUrl: String = AppPreferencesStore.DEFAULT_AI_BASE_URL,
+            model: String = AppPreferencesStore.DEFAULT_AI_MODEL
         ) {
             val intent = Intent(context, SyncService::class.java).apply {
                 putExtra(EXTRA_MEDIA_ID, mediaId)
@@ -60,8 +63,8 @@ class SyncService : Service() {
             context: Context,
             mediaIds: List<Long>,
             apiKey: String = "",
-            baseUrl: String = UserPreferencesRepository.DEFAULT_AI_BASE_URL,
-            model: String = UserPreferencesRepository.DEFAULT_AI_MODEL
+            baseUrl: String = AppPreferencesStore.DEFAULT_AI_BASE_URL,
+            model: String = AppPreferencesStore.DEFAULT_AI_MODEL
         ) {
             val validIds = mediaIds.filter { it > 0L }.distinct()
             if (validIds.isEmpty()) return
@@ -89,15 +92,16 @@ class SyncService : Service() {
         createNotificationChannel()
 
         val container = (application as KaraNaviApp).container
-        repository = container.favoriteRepository
-        preferencesRepository = container.preferencesRepository
+        syncOrchestrator = container.syncOrchestrator
+        preferencesStore = container.preferencesStore
+        syncStateHolder = container.syncStateHolder
 
         startForeground(NOTIFICATION_ID, buildNotification("正在准备同步曲库...", 0, 0))
 
         var sawSyncing = false
         var lastNotifyMs = 0L
         serviceScope.launch {
-            FavoriteRepository.globalSyncState.collectLatest { state ->
+            syncStateHolder.syncState.collectLatest { state ->
                 if (state.isSyncing) {
                     sawSyncing = true
                     val now = SystemClock.elapsedRealtime()
@@ -121,7 +125,7 @@ class SyncService : Service() {
             ?.distinct()
             .orEmpty()
 
-        val savedAi = preferencesRepository.aiConfig.value
+        val savedAi = preferencesStore.aiConfig.value
         val apiKey = (intent?.getStringExtra(EXTRA_API_KEY) ?: "").ifBlank { savedAi.apiKey }
         val baseUrl = (intent?.getStringExtra(EXTRA_BASE_URL) ?: "").ifBlank { savedAi.baseUrl }
         val model = (intent?.getStringExtra(EXTRA_MODEL) ?: "").ifBlank { savedAi.model }
@@ -130,15 +134,15 @@ class SyncService : Service() {
         if (batchIds.size >= 2) {
             android.util.Log.d("KaraNaviSync", "SyncService started batch: count=${batchIds.size}, ids=$batchIds")
             serviceScope.launch {
-                repository.syncFavoriteBatch(mediaIds = batchIds, aiConfig = aiConfig)
+                syncOrchestrator.syncFavoriteBatch(mediaIds = batchIds, aiConfig = aiConfig)
             }
             return START_NOT_STICKY
         }
 
         val mediaId = batchIds.firstOrNull()
             ?: intent?.getLongExtra(EXTRA_MEDIA_ID, 0L)?.takeIf { it > 0L }
-            ?: preferencesRepository.activeFolderId.value.takeIf { it > 0L }
-            ?: FavoriteRepository.parseMediaId(preferencesRepository.mediaInput.value)
+            ?: preferencesStore.activeFolderId.value.takeIf { it > 0L }
+            ?: FolderRepository.parseMediaId(preferencesStore.mediaInput.value)
         if (mediaId == null) {
             android.util.Log.w("KaraNaviSync", "SyncService aborted: no valid mediaId configured")
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -149,7 +153,7 @@ class SyncService : Service() {
         android.util.Log.d("KaraNaviSync", "SyncService started: mediaId=$mediaId, hasApiKey=${apiKey.isNotBlank()}, baseUrl=$baseUrl, model=$model")
 
         serviceScope.launch {
-            repository.syncFavorites(
+            syncOrchestrator.syncFavorites(
                 mediaId = mediaId,
                 aiConfig = aiConfig
             )

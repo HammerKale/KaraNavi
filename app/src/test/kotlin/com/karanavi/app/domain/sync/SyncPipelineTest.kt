@@ -5,13 +5,10 @@ import com.karanavi.app.data.api.BiliPlayUrlResolver
 import com.karanavi.app.data.api.ai.AiBatchCleaner
 import com.karanavi.app.data.api.ai.AiCleanedSong
 import com.karanavi.app.data.api.ai.SongToClean
-import com.karanavi.app.data.api.model.FavMediaItem
 import com.karanavi.app.data.api.model.FavResourceListData
-import com.karanavi.app.data.api.model.FavUpper
 import com.karanavi.app.data.api.model.PlayDurlItem
 import com.karanavi.app.data.api.model.PlayUrlData
 import com.karanavi.app.data.api.model.QrCodePollData
-import com.karanavi.app.data.api.model.VideoPageItem
 import com.karanavi.app.domain.classifier.ArtistExtractor
 import com.karanavi.app.domain.classifier.IdolmasterCatalog
 import com.karanavi.app.domain.classifier.IpClassifier
@@ -19,6 +16,7 @@ import com.karanavi.app.domain.classifier.LanguageClassifier
 import com.karanavi.app.domain.dedup.DuplicateGroupAssigner
 import com.karanavi.app.domain.dedup.DuplicateKeyItem
 import com.karanavi.app.domain.model.SongLanguage
+import com.karanavi.app.domain.model.VideoPageInfo
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -55,28 +53,28 @@ class SyncPipelineTest {
         val catalog = buildSampleCatalog()
 
         val directVideo = FetchedVideoData(
-            media = FavMediaItem(
+            media = RemoteMediaItem(
                 id = 1001L,
                 title = "【デレステ】お願い！シンデレラ 高音质伴奏",
                 bvid = "BV1Direct001",
-                upper = FavUpper(mid = 1L, name = "Tester"),
+                upper = RemoteUpperInfo(mid = 1L, name = "Tester"),
                 duration = 240,
                 page = 1
             ),
-            pages = listOf(VideoPageItem(cid = 10L, page = 1, part = "お願い！シンデレラ", duration = 240)),
+            pages = listOf(VideoPageInfo(cid = 10L, page = 1, part = "お願い！シンデレラ", duration = 240)),
             tags = listOf("偶像大师", "灰姑娘女孩")
         )
 
         val coverVideo = FetchedVideoData(
-            media = FavMediaItem(
+            media = RemoteMediaItem(
                 id = 1002L,
                 title = "【翻唱】Star!! - 初音ミク cover",
                 bvid = "BV1Cover002",
-                upper = FavUpper(mid = 2L, name = "SingerUP"),
+                upper = RemoteUpperInfo(mid = 2L, name = "SingerUP"),
                 duration = 250,
                 page = 1
             ),
-            pages = listOf(VideoPageItem(cid = 20L, page = 1, part = "Star!! cover", duration = 250)),
+            pages = listOf(VideoPageInfo(cid = 20L, page = 1, part = "Star!! cover", duration = 250)),
             tags = listOf("デレステ", "翻唱")
         )
 
@@ -132,7 +130,7 @@ class SyncPipelineTest {
         )
 
         val compilation = FetchedVideoData(
-            media = FavMediaItem(
+            media = RemoteMediaItem(
                 id = 2001L,
                 title = "灰灰カラオケ字幕",
                 bvid = "BV1Comp001",
@@ -140,10 +138,10 @@ class SyncPipelineTest {
                 page = 4
             ),
             pages = listOf(
-                VideoPageItem(cid = 1L, page = 1, part = "AnemoneStar", duration = 250),
-                VideoPageItem(cid = 2L, page = 2, part = "なんどでも笑おう", duration = 250),
-                VideoPageItem(cid = 3L, page = 3, part = "Trust me", duration = 250),
-                VideoPageItem(cid = 4L, page = 4, part = "SOS 黛冬优子", duration = 250)
+                VideoPageInfo(cid = 1L, page = 1, part = "AnemoneStar", duration = 250),
+                VideoPageInfo(cid = 2L, page = 2, part = "なんどでも笑おう", duration = 250),
+                VideoPageInfo(cid = 3L, page = 3, part = "Trust me", duration = 250),
+                VideoPageInfo(cid = 4L, page = 4, part = "SOS 黛冬优子", duration = 250)
             ),
             tags = listOf("二次元")
         )
@@ -196,7 +194,7 @@ class SyncPipelineTest {
         )
 
         val video = FetchedVideoData(
-            media = FavMediaItem(
+            media = RemoteMediaItem(
                 id = 3001L,
                 title = "【卡拉OK字幕】1M@5测试",
                 bvid = "BV1Edge001",
@@ -204,26 +202,26 @@ class SyncPipelineTest {
                 page = 7
             ),
             pages = listOf(
-                VideoPageItem(cid = 1L, page = 1, part = "9:02pm-初星", duration = 200),
-                VideoPageItem(cid = 2L, page = 2, part = "arcadia_替换伴奏", duration = 200),
-                VideoPageItem(cid = 3L, page = 3, part = "プラリネ（杏仁糖）--≡君彩≡", duration = 200),
-                VideoPageItem(cid = 4L, page = 4, part = "【シャニマス】SOS（歌：黛 冬優子） - オリジナルMV（卡拉OK字幕）", duration = 200),
-                VideoPageItem(cid = 5L, page = 5, part = "T1meless Shooting Star", duration = 200),
-                VideoPageItem(cid = 6L, page = 6, part = "Hungry Babmi", duration = 200),
-                VideoPageItem(cid = 7L, page = 7, part = "Kosmos, Cosmos-浅仓杏美", duration = 200),
-                VideoPageItem(cid = 8L, page = 8, part = "【ニコカラ/纯k自用】ToP!!!!!!!!!!!!! ML10th-Act3 DAY1", duration = 200)
+                VideoPageInfo(cid = 1L, page = 1, part = "9:02pm-初星", duration = 200),
+                VideoPageInfo(cid = 2L, page = 2, part = "arcadia_替换伴奏", duration = 200),
+                VideoPageInfo(cid = 3L, page = 3, part = "プラリネ（杏仁糖）--≡君彩≡", duration = 200),
+                VideoPageInfo(cid = 4L, page = 4, part = "【シャニマス】SOS（歌：黛 冬優子） - オリジナルMV（卡拉OK字幕）", duration = 200),
+                VideoPageInfo(cid = 5L, page = 5, part = "T1meless Shooting Star", duration = 200),
+                VideoPageInfo(cid = 6L, page = 6, part = "Hungry Babmi", duration = 200),
+                VideoPageInfo(cid = 7L, page = 7, part = "Kosmos, Cosmos-浅仓杏美", duration = 200),
+                VideoPageInfo(cid = 8L, page = 8, part = "【ニコカラ/纯k自用】ToP!!!!!!!!!!!!! ML10th-Act3 DAY1", duration = 200)
             ),
             tags = listOf("偶像大师")
         )
         val cgVideo = FetchedVideoData(
-            media = FavMediaItem(
+            media = RemoteMediaItem(
                 id = 3002L,
                 title = "灰姑娘合集",
                 bvid = "BV1CG002",
                 duration = 200,
                 page = 1
             ),
-            pages = listOf(VideoPageItem(cid = 8L, page = 1, part = "Hungry Babmi", duration = 200)),
+            pages = listOf(VideoPageInfo(cid = 8L, page = 1, part = "Hungry Babmi", duration = 200)),
             tags = listOf("偶像大师灰姑娘", "CGSS")
         )
 
@@ -259,12 +257,12 @@ class SyncPipelineTest {
         )
 
         val remoteMedias = listOf(
-            FavMediaItem(id = 1L, bvid = "BV1Same", title = "未改动歌曲", page = 2, duration = 240),
-            FavMediaItem(id = 2L, bvid = "BV1Title", title = "新标题", page = 1, duration = 200),
-            FavMediaItem(id = 3L, bvid = "BV1Page", title = "分P变化", page = 3, duration = 400),
-            FavMediaItem(id = 4L, bvid = "BV1Dur", title = "时长变化", page = 1, duration = 205),
-            FavMediaItem(id = 5L, bvid = "BV1Empty", title = "无歌曲记录", page = 1, duration = 180),
-            FavMediaItem(id = 6L, bvid = "BV1New", title = "新收藏视频", page = 1, duration = 260)
+            RemoteMediaItem(id = 1L, bvid = "BV1Same", title = "未改动歌曲", page = 2, duration = 240),
+            RemoteMediaItem(id = 2L, bvid = "BV1Title", title = "新标题", page = 1, duration = 200),
+            RemoteMediaItem(id = 3L, bvid = "BV1Page", title = "分P变化", page = 3, duration = 400),
+            RemoteMediaItem(id = 4L, bvid = "BV1Dur", title = "时长变化", page = 1, duration = 205),
+            RemoteMediaItem(id = 5L, bvid = "BV1Empty", title = "无歌曲记录", page = 1, duration = 180),
+            RemoteMediaItem(id = 6L, bvid = "BV1New", title = "新收藏视频", page = 1, duration = 260)
         )
 
         val diff = SyncPipeline.classifyFavoriteDiff(
@@ -287,8 +285,8 @@ class SyncPipelineTest {
             "BV1MutedRevived" to ExistingVideoSnapshot("BV1MutedRevived", "已失效视频", 1, 0, songCount = 0, mediaId = targetMediaId, isInvalid = true)
         )
         val invalidRemote = listOf(
-            FavMediaItem(id = 10L, bvid = "BV1MutedStayInvalid", title = "已失效视频", attr = 9, page = 1, duration = 0),
-            FavMediaItem(id = 11L, bvid = "BV1MutedRevived", title = "恢复正常的歌曲", attr = 0, page = 1, duration = 220)
+            RemoteMediaItem(id = 10L, bvid = "BV1MutedStayInvalid", title = "已失效视频", attr = 9, page = 1, duration = 0),
+            RemoteMediaItem(id = 11L, bvid = "BV1MutedRevived", title = "恢复正常的歌曲", attr = 0, page = 1, duration = 220)
         )
         val invalidDiff = SyncPipeline.classifyFavoriteDiff(
             remoteMedias = invalidRemote,
@@ -383,18 +381,18 @@ class SyncPipelineTest {
     fun `collectAiPromptCandidates skips catalog direct hits and cached entries while normalizeLabel handles aliases`() {
         val catalog = buildSampleCatalog()
         val directVideo = FetchedVideoData(
-            media = FavMediaItem(id = 1L, title = "【デレステ】お願い！シンデレラ", bvid = "BV1Cat", page = 1),
-            pages = listOf(VideoPageItem(cid = 1L, page = 1, part = "お願い！シンデレラ", duration = 200)),
+            media = RemoteMediaItem(id = 1L, title = "【デレステ】お願い！シンデレラ", bvid = "BV1Cat", page = 1),
+            pages = listOf(VideoPageInfo(cid = 1L, page = 1, part = "お願い！シンデレラ", duration = 200)),
             tags = listOf("偶像大师")
         )
         val popVideo = FetchedVideoData(
-            media = FavMediaItem(id = 2L, title = "【KTV】晴天 - 周杰伦", bvid = "BV1Pop", page = 1),
-            pages = listOf(VideoPageItem(cid = 2L, page = 1, part = "晴天", duration = 240)),
+            media = RemoteMediaItem(id = 2L, title = "【KTV】晴天 - 周杰伦", bvid = "BV1Pop", page = 1),
+            pages = listOf(VideoPageInfo(cid = 2L, page = 1, part = "晴天", duration = 240)),
             tags = listOf("华语")
         )
         val cachedPopVideo = FetchedVideoData(
-            media = FavMediaItem(id = 3L, title = "Lemon - 米津玄师", bvid = "BV1Cached", page = 1),
-            pages = listOf(VideoPageItem(cid = 3L, page = 1, part = "Lemon", duration = 250)),
+            media = RemoteMediaItem(id = 3L, title = "Lemon - 米津玄师", bvid = "BV1Cached", page = 1),
+            pages = listOf(VideoPageInfo(cid = 3L, page = 1, part = "Lemon", duration = 250)),
             tags = listOf("日语")
         )
 

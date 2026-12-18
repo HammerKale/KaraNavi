@@ -1,12 +1,5 @@
 package com.karanavi.app.domain.sync
 
-import com.karanavi.app.data.api.BilibiliApi
-import com.karanavi.app.data.api.ai.AiBatchCleaner
-import com.karanavi.app.data.api.ai.AiCleanedSong
-import com.karanavi.app.data.api.ai.SongToClean
-import com.karanavi.app.data.api.model.FavFolderInfo
-import com.karanavi.app.data.api.model.FavMediaItem
-import com.karanavi.app.data.api.model.VideoPageItem
 import com.karanavi.app.domain.classifier.ArtistExtractor
 import com.karanavi.app.domain.classifier.IdolmasterCatalog
 import com.karanavi.app.domain.classifier.IdolmasterMatchResult
@@ -17,6 +10,7 @@ import com.karanavi.app.domain.classifier.VocalSplitDetector
 import com.karanavi.app.domain.dedup.DuplicateGroupAssigner
 import com.karanavi.app.domain.dedup.DuplicateKeyItem
 import com.karanavi.app.domain.model.SongLanguage
+import com.karanavi.app.domain.model.VideoPageInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -41,15 +35,15 @@ data class ExistingVideoSnapshot(
 )
 
 data class FavoriteIncrementalDiff(
-    val unchangedMedias: List<FavMediaItem>,
-    val changedOrNewMedias: List<FavMediaItem>,
+    val unchangedMedias: List<RemoteMediaItem>,
+    val changedOrNewMedias: List<RemoteMediaItem>,
     val removedBvids: List<String>
 )
 
 data class FavoriteListFetchResult(
-    val medias: List<FavMediaItem>,
+    val medias: List<RemoteMediaItem>,
     val reportedTotalCount: Int,
-    val folderInfo: FavFolderInfo? = null
+    val folderInfo: RemoteFolderInfo? = null
 )
 
 data class SyncPipelineResult(
@@ -94,7 +88,7 @@ object SyncPipeline {
         return trimmed.toLongOrNull()
     }
 
-    fun isInvalidRemoteMedia(media: FavMediaItem): Boolean {
+    fun isInvalidRemoteMedia(media: RemoteMediaItem): Boolean {
         return media.attr == 9 || DuplicateGroupAssigner.isInvalidPlaceholderTitle(media.title)
     }
 
@@ -105,14 +99,14 @@ object SyncPipeline {
      * - 本地存在(归属于当前收藏夹且未被屏蔽)但远端收藏夹不再返回的 bvid 归入 removedBvids（待确认移除）。
      */
     fun classifyFavoriteDiff(
-        remoteMedias: List<FavMediaItem>,
+        remoteMedias: List<RemoteMediaItem>,
         localSnapshots: Map<String, ExistingVideoSnapshot>,
         targetMediaId: Long
     ): FavoriteIncrementalDiff {
         val distinctRemote = remoteMedias.distinctBy { it.bvid }
         val remoteBvids = HashSet<String>(distinctRemote.size * 2)
-        val unchanged = mutableListOf<FavMediaItem>()
-        val changedOrNew = mutableListOf<FavMediaItem>()
+        val unchanged = mutableListOf<RemoteMediaItem>()
+        val changedOrNew = mutableListOf<RemoteMediaItem>()
 
         for (media in distinctRemote) {
             remoteBvids.add(media.bvid)
@@ -145,45 +139,59 @@ object SyncPipeline {
     }
 
     suspend fun fetchRawFavoriteVideos(
-        api: BilibiliApi,
+        gateway: FavoriteRemoteGateway,
         mediaId: Long,
         onFavProgress: (current: Int, total: Int, message: String) -> Unit = { _, _, _ -> },
-        onDetailProgress: (current: Int, total: Int, message: String) -> Unit = { _, _, _ -> }
+        onDetailProgress: (current: Int, total: Int, message: String) -> Unit = { _, _, _ -> },
+        isLoggedIn: Boolean = false
     ): List<FetchedVideoData> = withContext(Dispatchers.IO) {
-        val listResult = fetchAllFavoriteMediasWithMeta(api, mediaId, onFavProgress)
-        fetchVideoDetailsForMedias(api, listResult.medias, onDetailProgress)
+        val listResult = fetchAllFavoriteMediasWithMeta(
+            gateway = gateway,
+            mediaId = mediaId,
+            isLoggedIn = isLoggedIn,
+            onProgress = onFavProgress
+        )
+        fetchVideoDetailsForMedias(
+            gateway = gateway,
+            medias = listResult.medias,
+            isLoggedIn = isLoggedIn,
+            onProgress = onDetailProgress
+        )
     }
 
     /**
      * 仅拉取第 1 页第 1 条用于校验公开收藏夹是否存在并预览标题、创建者与条目数
      */
     suspend fun fetchFavoriteFolderPreview(
-        api: BilibiliApi,
+        gateway: FavoriteRemoteGateway,
         mediaId: Long
-    ): FavFolderInfo = withContext(Dispatchers.IO) {
-        val res = api.getFavoriteList(mediaId = mediaId, pageNum = 1, pageSize = 1)
-        if (res.code != 0 || res.data == null) {
-            val reason = res.message.ifBlank { "未知错误" }
-            throw IllegalStateException("无法读取收藏夹（code=${res.code}: $reason），请确认其为公开收藏夹且编号正确")
+    ): RemoteFolderInfo = withContext(Dispatchers.IO) {
+        try {
+            val page = gateway.fetchFavoritePage(mediaId = mediaId, pageNum = 1, pageSize = 1)
+            val info = page.info ?: RemoteFolderInfo(id = mediaId)
+            if (info.cover.isBlank()) {
+                val fallbackCover = page.medias.firstOrNull()?.cover.orEmpty()
+                if (fallbackCover.isNotBlank()) info.copy(cover = fallbackCover) else info
+            } else {
+                info
+            }
+        } catch (e: IllegalStateException) {
+            throw IllegalStateException("无法读取收藏夹（${e.message.orEmpty()}），请确认其为公开收藏夹且编号正确", e)
         }
-        res.data.info ?: FavFolderInfo(id = mediaId)
     }
 
     suspend fun fetchAllFavoriteMediasWithMeta(
-        api: BilibiliApi,
+        gateway: FavoriteRemoteGateway,
         mediaId: Long,
+        isLoggedIn: Boolean = false,
         onProgress: (Int, Int, String) -> Unit = { _, _, _ -> }
     ): FavoriteListFetchResult = withContext(Dispatchers.IO) {
         val pageSize = 20
-        val firstRes = api.getFavoriteList(mediaId = mediaId, pageNum = 1, pageSize = pageSize)
-        if (firstRes.code != 0 || firstRes.data == null) {
-            throw IllegalStateException("获取收藏夹失败: code=${firstRes.code}, msg=${firstRes.message}")
-        }
-        val firstData = firstRes.data
+        val firstData = gateway.fetchFavoritePage(mediaId = mediaId, pageNum = 1, pageSize = pageSize)
         val folderInfo = firstData.info
         var totalCount = firstData.info?.mediaCount ?: 0
-        val firstMedias = firstData.medias.orEmpty()
-        val allMedias = ArrayList<FavMediaItem>(maxOf(firstMedias.size, totalCount))
+        val firstMedias = firstData.medias
+        val allMedias = ArrayList<RemoteMediaItem>(maxOf(firstMedias.size, totalCount))
         allMedias.addAll(firstMedias)
         onProgress(allMedias.size, totalCount, "正在拉取收藏夹 [${allMedias.size}/$totalCount]")
 
@@ -204,13 +212,13 @@ object SyncPipeline {
         var nextPageNum = 2
         if (expectedTotalPages >= 2) {
             val pageCountToFetch = expectedTotalPages - 1
-            val pageResults = arrayOfNulls<List<FavMediaItem>>(pageCountToFetch)
+            val pageResults = arrayOfNulls<List<RemoteMediaItem>>(pageCountToFetch)
             val pageHasMoreFlags = BooleanArray(pageCountToFetch)
             val loadedCounter = AtomicInteger(firstMedias.size)
             val nextIdx = AtomicInteger(0)
             val concurrency = minOf(
                 pageCountToFetch,
-                if (com.karanavi.app.data.api.ApiClient.cookieHeader.isNotBlank()) 6 else 4
+                if (isLoggedIn) 6 else 4
             )
 
             coroutineScope {
@@ -220,13 +228,10 @@ object SyncPipeline {
                             val slot = nextIdx.getAndIncrement()
                             if (slot >= pageCountToFetch) break
                             val pageNum = slot + 2
-                            val res = api.getFavoriteList(mediaId = mediaId, pageNum = pageNum, pageSize = pageSize)
-                            if (res.code != 0 || res.data == null) {
-                                throw IllegalStateException("获取收藏夹失败: code=${res.code}, msg=${res.message}")
-                            }
-                            val medias = res.data.medias.orEmpty()
+                            val page = gateway.fetchFavoritePage(mediaId = mediaId, pageNum = pageNum, pageSize = pageSize)
+                            val medias = page.medias
                             pageResults[slot] = medias
-                            pageHasMoreFlags[slot] = res.data.hasMore
+                            pageHasMoreFlags[slot] = page.hasMore
                             val loaded = loadedCounter.addAndGet(medias.size)
                             onProgress(loaded, totalCount, "正在拉取收藏夹 [$loaded/$totalCount]")
                         }
@@ -244,13 +249,9 @@ object SyncPipeline {
             // 若拉取过程中远端总数增长导致最后一页仍 hasMore=true，顺序补拉剩余尾页
             var hasMoreTail = pageHasMoreFlags[pageCountToFetch - 1] && !pageResults[pageCountToFetch - 1].isNullOrEmpty()
             while (hasMoreTail) {
-                val res = api.getFavoriteList(mediaId = mediaId, pageNum = nextPageNum, pageSize = pageSize)
-                if (res.code != 0 || res.data == null) {
-                    throw IllegalStateException("获取收藏夹失败: code=${res.code}, msg=${res.message}")
-                }
-                val data = res.data
+                val data = gateway.fetchFavoritePage(mediaId = mediaId, pageNum = nextPageNum, pageSize = pageSize)
                 totalCount = data.info?.mediaCount ?: totalCount
-                val medias = data.medias.orEmpty()
+                val medias = data.medias
                 if (medias.isEmpty()) break
                 allMedias.addAll(medias)
                 hasMoreTail = data.hasMore
@@ -260,13 +261,9 @@ object SyncPipeline {
         } else {
             var hasMore = true
             while (hasMore) {
-                val res = api.getFavoriteList(mediaId = mediaId, pageNum = nextPageNum, pageSize = pageSize)
-                if (res.code != 0 || res.data == null) {
-                    throw IllegalStateException("获取收藏夹失败: code=${res.code}, msg=${res.message}")
-                }
-                val data = res.data
+                val data = gateway.fetchFavoritePage(mediaId = mediaId, pageNum = nextPageNum, pageSize = pageSize)
                 totalCount = data.info?.mediaCount ?: totalCount
-                val medias = data.medias.orEmpty()
+                val medias = data.medias
                 if (medias.isEmpty()) break
                 allMedias.addAll(medias)
                 hasMore = data.hasMore
@@ -283,23 +280,25 @@ object SyncPipeline {
     }
 
     suspend fun fetchVideoDetailsForMedias(
-        api: BilibiliApi,
-        medias: List<FavMediaItem>,
+        gateway: FavoriteRemoteGateway,
+        medias: List<RemoteMediaItem>,
+        isLoggedIn: Boolean = false,
         onProgress: (Int, Int, String) -> Unit = { _, _, _ -> }
     ): List<FetchedVideoData> = withContext(Dispatchers.IO) {
         if (medias.isEmpty()) return@withContext emptyList()
         onProgress(0, medias.size, "正在解析分P与标签 [0/${medias.size}]")
-        fetchVideoDetailsAndTags(api, medias, onProgress)
+        fetchVideoDetailsAndTags(gateway, medias, isLoggedIn, onProgress)
     }
 
     private suspend fun fetchVideoDetailsAndTags(
-        api: BilibiliApi,
-        allMedias: List<FavMediaItem>,
+        gateway: FavoriteRemoteGateway,
+        allMedias: List<RemoteMediaItem>,
+        isLoggedIn: Boolean,
         onProgress: (Int, Int, String) -> Unit
     ): List<FetchedVideoData> = withContext(Dispatchers.IO) {
         val concurrency = minOf(
             allMedias.size,
-            if (com.karanavi.app.data.api.ApiClient.cookieHeader.isNotBlank()) 6 else 4
+            if (isLoggedIn) 6 else 4
         )
         val results = arrayOfNulls<FetchedVideoData>(allMedias.size)
         val nextIdx = AtomicInteger(0)
@@ -312,34 +311,22 @@ object SyncPipeline {
                         val idx = nextIdx.getAndIncrement()
                         if (idx >= allMedias.size) break
                         val media = allMedias[idx]
-                        var pages: List<VideoPageItem> = emptyList()
+                        var pages: List<VideoPageInfo> = emptyList()
                         var tags: List<String> = emptyList()
 
                         if (media.page > 1) {
                             // 优先用 view/detail 单次请求同时拿到分P和标签，请求数减半
-                            val bundleResp = runCatching { api.getVideoViewDetailBundle(media.bvid) }.getOrNull()
-                            val bundleData = if (bundleResp?.code == 0) bundleResp.data else null
-                            if (bundleData != null && !bundleData.view?.pages.isNullOrEmpty()) {
-                                pages = bundleData.view.pages.orEmpty()
-                                tags = bundleData.tags.orEmpty()
-                                    .map { it.tagName }
-                                    .filter { it.isNotBlank() }
+                            val bundleData = gateway.fetchVideoDetailBundle(media.bvid)
+                            if (bundleData != null && bundleData.pages.isNotEmpty()) {
+                                pages = bundleData.pages
+                                tags = bundleData.tags
                             } else {
                                 // 异常回退保持串行，避免风控高峰期并发数翻倍加剧 412
-                                pages = runCatching { api.getVideoDetail(media.bvid).data?.pages.orEmpty() }
-                                    .getOrDefault(emptyList())
-                                tags = runCatching {
-                                    api.getVideoTags(media.id).data.orEmpty()
-                                        .map { it.tagName }
-                                        .filter { it.isNotBlank() }
-                                }.getOrDefault(emptyList())
+                                pages = gateway.fetchVideoPages(media.bvid)
+                                tags = gateway.fetchVideoTags(media.id)
                             }
                         } else {
-                            tags = runCatching {
-                                api.getVideoTags(media.id).data.orEmpty()
-                                    .map { it.tagName }
-                                    .filter { it.isNotBlank() }
-                            }.getOrDefault(emptyList())
+                            tags = gateway.fetchVideoTags(media.id)
                         }
 
                         results[idx] = FetchedVideoData(media = media, pages = pages, tags = tags)
@@ -354,7 +341,7 @@ object SyncPipeline {
     }
 
     private data class RawSongEntry(
-        val media: FavMediaItem,
+        val media: RemoteMediaItem,
         val songResult: ParsedSongResult,
         val tags: List<String>
     )
@@ -486,9 +473,9 @@ object SyncPipeline {
     fun collectAiPromptCandidates(
         fetchedVideos: List<FetchedVideoData>,
         catalog: IdolmasterCatalog?,
-        aiCache: Map<String, AiCleanedSong>? = null,
+        aiCache: Map<String, CleanedSongResult>? = null,
         useAiCache: Boolean = true
-    ): List<SongToClean> {
+    ): List<SongCleanInput> {
         val (rawSongList, catalogMatches) = prepareRawEntriesWithCatalog(
             fetchedVideos = fetchedVideos,
             catalog = catalog,
@@ -501,7 +488,7 @@ object SyncPipeline {
             val rawTitle = buildRawTitleForAi(entry.songResult.partTitle, entry.media.title)
             val cacheKey = aiCacheKey(rawTitle, entry.tags)
             if (useAiCache && aiCache?.containsKey(cacheKey) == true) return@mapNotNull null
-            SongToClean(
+            SongCleanInput(
                 id = idx.toLong(),
                 rawTitle = rawTitle,
                 tags = entry.tags
@@ -514,11 +501,12 @@ object SyncPipeline {
         fetchedVideos: List<FetchedVideoData>,
         catalog: IdolmasterCatalog?,
         aiConfig: SyncAiConfig = SyncAiConfig(),
+        aiCleaner: AiSongCleanerGateway? = null,
         manualOverrideKeys: Set<Pair<String, Int>> = emptySet(),
-        aiCache: MutableMap<String, AiCleanedSong>? = null,
+        aiCache: MutableMap<String, CleanedSongResult>? = null,
         useAiCache: Boolean = true,
         skipDuplicateDetection: Boolean = false,
-        folderInfo: FavFolderInfo? = null,
+        folderInfo: RemoteFolderInfo? = null,
         collectTraces: Boolean = true,
         onAiProgress: (current: Int, total: Int, message: String) -> Unit = { _, _, _ -> },
         logger: (String) -> Unit = {}
@@ -544,7 +532,7 @@ object SyncPipeline {
             !manualOverrideKeys.contains(key) && (match == null || match.isCover)
         }
 
-        val aiResultMap = ConcurrentHashMap<Long, AiCleanedSong>()
+        val aiResultMap = ConcurrentHashMap<Long, CleanedSongResult>()
         val aiFromCacheIndices = mutableSetOf<Int>()
         val indicesToCallApi = mutableListOf<Int>()
         val cacheKeysByIndex = if (aiCache != null) HashMap<Int, String>(indicesNeedingAi.size) else null
@@ -568,12 +556,14 @@ object SyncPipeline {
 
         val aiSuccessCount = AtomicInteger(0)
         val lastAiError = AtomicReference<String?>(null)
-        val canCallAiApi = aiConfig.apiKey.isNotBlank() &&
+        val canCallAiApi = aiCleaner != null &&
+            aiConfig.apiKey.isNotBlank() &&
             aiConfig.baseUrl.isNotBlank() &&
             aiConfig.model.isNotBlank()
 
         if (canCallAiApi && indicesToCallApi.isNotEmpty()) {
             runAiBatchCleaning(
+                aiCleaner = aiCleaner,
                 aiConfig = aiConfig,
                 indices = indicesToCallApi,
                 getRawTitle = { idx -> rawTitlesByIndex[idx] },
@@ -607,7 +597,7 @@ object SyncPipeline {
                 upperMid = media.upper?.mid ?: 0L,
                 totalDuration = media.duration,
                 pageCount = media.page,
-                favTime = media.fav_time,
+                favTime = media.favTime,
                 mediaId = mediaId
             )
         }
@@ -855,11 +845,12 @@ object SyncPipeline {
     }
 
     suspend fun runAiBatchCleaning(
+        aiCleaner: AiSongCleanerGateway,
         aiConfig: SyncAiConfig,
         indices: List<Int>,
         getRawTitle: (Int) -> String,
         getTags: (Int) -> List<String>,
-        aiResultMap: ConcurrentHashMap<Long, AiCleanedSong>,
+        aiResultMap: ConcurrentHashMap<Long, CleanedSongResult>,
         aiSuccessCount: AtomicInteger,
         lastAiError: AtomicReference<String?>,
         onProgress: (Int, Int, String) -> Unit,
@@ -877,17 +868,15 @@ object SyncPipeline {
             async {
                 aiSemaphore.withPermit {
                     val songsToClean = chunk.map { idx ->
-                        SongToClean(
+                        SongCleanInput(
                             id = idx.toLong(),
                             rawTitle = getRawTitle(idx),
                             tags = getTags(idx)
                         )
                     }
                     try {
-                        val cleaned = AiBatchCleaner.cleanBatch(
-                            baseUrl = aiConfig.baseUrl,
-                            apiKey = aiConfig.apiKey,
-                            model = aiConfig.model,
+                        val cleaned = aiCleaner.cleanBatch(
+                            config = aiConfig,
                             items = songsToClean,
                             logger = logger
                         )

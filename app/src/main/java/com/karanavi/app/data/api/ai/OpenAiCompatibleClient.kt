@@ -5,6 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
@@ -63,26 +64,21 @@ data class ModelItem(
     val id: String
 )
 
-@Serializable
-data class AiCleanedSong(
-    val id: Long = 0L,
-    val song: String = "",
-    val artist: String? = null,
-    val ip: String? = null,
-    val lang: String? = null
-)
+typealias AiCleanedSong = com.karanavi.app.domain.sync.CleanedSongResult
 
 @Serializable
 data class AiCleanBatchResult(
     val items: List<AiCleanedSong> = emptyList()
 )
 
-object OpenAiCompatibleClient {
-    private val json get() = ApiClient.sharedJson
+class OpenAiCompatibleClient(
+    baseOkHttpClient: OkHttpClient = ApiClient.baseOkHttpClient,
+    private val json: Json = ApiClient.sharedJson
+) {
     private val JSON_MEDIA_TYPE = "application/json".toMediaType()
 
     private val httpClient: OkHttpClient by lazy {
-        ApiClient.baseOkHttpClient.newBuilder()
+        baseOkHttpClient.newBuilder()
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(90, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)

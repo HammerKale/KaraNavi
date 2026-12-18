@@ -1,6 +1,7 @@
-package com.karanavi.app.domain.classifier
+package com.karanavi.app.data.assets
 
 import android.content.Context
+import com.karanavi.app.domain.classifier.IdolmasterCatalog
 
 object AndroidIdolmasterCatalog {
     @Volatile

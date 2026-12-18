@@ -1,26 +1,28 @@
 package com.karanavi.app
 
 import com.karanavi.app.cast.DlnaProtocolHelper
-import com.karanavi.app.data.api.model.VideoPageItem
 import com.karanavi.app.data.db.dao.CategoryWithCount
 import com.karanavi.app.data.db.entity.CategoryEntity
 import com.karanavi.app.data.db.entity.SongCategoryJoin
 import com.karanavi.app.data.db.entity.SongEntity
 import com.karanavi.app.data.db.model.SongItem
-import com.karanavi.app.data.repository.FavoriteRepository
+import com.karanavi.app.data.repository.AllFoldersAggregator
+import com.karanavi.app.data.repository.BiliAuthRepository
+import com.karanavi.app.data.repository.DuplicateDetector
+import com.karanavi.app.data.repository.FolderRepository
 import com.karanavi.app.domain.classifier.ArtistExtractor
 import com.karanavi.app.domain.classifier.VocalSplitDetector
-import com.karanavi.app.domain.dedup.AllFoldersAggregator
-import com.karanavi.app.domain.dedup.DuplicateDetector
+import com.karanavi.app.domain.model.CastQualityPreference
 import com.karanavi.app.domain.model.SongLanguage
+import com.karanavi.app.domain.model.VideoPageInfo
+import com.karanavi.app.ui.common.CategoryDisplayEntry
+import com.karanavi.app.ui.common.buildCategoryOverview
+import com.karanavi.app.ui.common.sortSubCategoriesForParent
 import com.karanavi.app.ui.components.buildFlatSortedCategoryEntries
 import com.karanavi.app.ui.components.deduplicateSongsById
 import com.karanavi.app.ui.components.pickNextRandomSong
 import com.karanavi.app.ui.components.resolveDefaultPlayPage
-import com.karanavi.app.ui.screen.category.CategoryDisplayEntry
 import com.karanavi.app.ui.screen.category.CategoryViewModel
-import com.karanavi.app.ui.screen.category.buildCategoryOverview
-import com.karanavi.app.ui.screen.category.sortSubCategoriesForParent
 import com.karanavi.app.ui.screen.home.HomeViewModel
 import com.karanavi.app.ui.screen.home.QuickFilter
 import com.karanavi.app.ui.screen.home.SongSortOption
@@ -39,12 +41,12 @@ class DomainAndFilterTest {
 
     @Test
     fun parseMediaId_supportsUrlMlAndPlainDigits() {
-        assertEquals(123456789L, FavoriteRepository.parseMediaId("https://www.bilibili.com/medialist/detail/ml123456789"))
-        assertEquals(123456789L, FavoriteRepository.parseMediaId("https://www.bilibili.com/medialist/play/ml123456789"))
-        assertEquals(123456789L, FavoriteRepository.parseMediaId("ML123456789"))
-        assertEquals(123456789L, FavoriteRepository.parseMediaId(" 123456789 "))
-        assertNull(FavoriteRepository.parseMediaId("   "))
-        assertNull(FavoriteRepository.parseMediaId("not-a-valid-id"))
+        assertEquals(123456789L, FolderRepository.parseMediaId("https://www.bilibili.com/medialist/detail/ml123456789"))
+        assertEquals(123456789L, FolderRepository.parseMediaId("https://www.bilibili.com/medialist/play/ml123456789"))
+        assertEquals(123456789L, FolderRepository.parseMediaId("ML123456789"))
+        assertEquals(123456789L, FolderRepository.parseMediaId(" 123456789 "))
+        assertNull(FolderRepository.parseMediaId("   "))
+        assertNull(FolderRepository.parseMediaId("not-a-valid-id"))
     }
 
     @Test
@@ -57,8 +59,8 @@ class DomainAndFilterTest {
     @Test
     fun vocalSplitDetector_mergesPairedOffVocalAndOnVocalPages() {
         val pages = listOf(
-            VideoPageItem(cid = 101L, page = 1, part = "晴天 原唱", duration = 260),
-            VideoPageItem(cid = 102L, page = 2, part = "晴天 伴奏", duration = 260)
+            VideoPageInfo(cid = 101L, page = 1, part = "晴天 原唱", duration = 260),
+            VideoPageInfo(cid = 102L, page = 2, part = "晴天 伴奏", duration = 260)
         )
         val parsed = VocalSplitDetector.parsePages("晴天 KTV", pages)
         assertEquals(1, parsed.size)
@@ -71,8 +73,8 @@ class DomainAndFilterTest {
         val underscoreTypo = VocalSplitDetector.parsePages(
             "星间飞行 KTV",
             listOf(
-                VideoPageItem(cid = 201L, page = 1, part = "星间飞行_on_voval", duration = 230),
-                VideoPageItem(cid = 202L, page = 2, part = "星间飞行_off_vocal", duration = 230)
+                VideoPageInfo(cid = 201L, page = 1, part = "星间飞行_on_voval", duration = 230),
+                VideoPageInfo(cid = 202L, page = 2, part = "星间飞行_off_vocal", duration = 230)
             )
         )
         assertEquals(1, underscoreTypo.size)
@@ -84,8 +86,8 @@ class DomainAndFilterTest {
         val noVocalCn = VocalSplitDetector.parsePages(
             "红莲华",
             listOf(
-                VideoPageItem(cid = 301L, page = 1, part = "红莲华 无人声", duration = 240),
-                VideoPageItem(cid = 302L, page = 2, part = "红莲华 带人声", duration = 240)
+                VideoPageInfo(cid = 301L, page = 1, part = "红莲华 无人声", duration = 240),
+                VideoPageInfo(cid = 302L, page = 2, part = "红莲华 带人声", duration = 240)
             )
         )
         assertEquals(1, noVocalCn.size)
@@ -97,8 +99,8 @@ class DomainAndFilterTest {
         val konCompilation = VocalSplitDetector.parsePages(
             "轻音少女全曲",
             listOf(
-                VideoPageItem(cid = 401L, page = 1, part = "K-ON! Don't say lazy", duration = 250),
-                VideoPageItem(cid = 402L, page = 2, part = "K-ON! Cagayake!GIRLS", duration = 245)
+                VideoPageInfo(cid = 401L, page = 1, part = "K-ON! Don't say lazy", duration = 250),
+                VideoPageInfo(cid = 402L, page = 2, part = "K-ON! Cagayake!GIRLS", duration = 245)
             )
         )
         assertEquals(2, konCompilation.size)
@@ -563,17 +565,17 @@ class DomainAndFilterTest {
 
     @Test
     fun castQualityPreference_and_canModifyRemoteFolder_rulesWorkAsExpected() {
-        assertEquals(com.karanavi.app.cast.CastQualityPreference.AUTO, com.karanavi.app.cast.CastQualityPreference.fromStoredName(null))
-        assertEquals(com.karanavi.app.cast.CastQualityPreference.AUTO, com.karanavi.app.cast.CastQualityPreference.fromStoredName("INVALID"))
-        assertEquals(com.karanavi.app.cast.CastQualityPreference.AUTO, com.karanavi.app.cast.CastQualityPreference.fromStoredName("Q_1080P"))
-        assertEquals(com.karanavi.app.cast.CastQualityPreference.Q_360P, com.karanavi.app.cast.CastQualityPreference.fromStoredName("Q_480P"))
-        assertEquals(64, com.karanavi.app.cast.CastQualityPreference.fromStoredName("Q_720P").targetQn)
-        assertEquals(16, com.karanavi.app.cast.CastQualityPreference.fromStoredName("Q_360P").targetQn)
-        assertEquals(listOf("自动", "720P", "360P"), com.karanavi.app.cast.CastQualityPreference.entries.map { it.label })
+        assertEquals(CastQualityPreference.AUTO, CastQualityPreference.fromStoredName(null))
+        assertEquals(CastQualityPreference.AUTO, CastQualityPreference.fromStoredName("INVALID"))
+        assertEquals(CastQualityPreference.AUTO, CastQualityPreference.fromStoredName("Q_1080P"))
+        assertEquals(CastQualityPreference.Q_360P, CastQualityPreference.fromStoredName("Q_480P"))
+        assertEquals(64, CastQualityPreference.fromStoredName("Q_720P").targetQn)
+        assertEquals(16, CastQualityPreference.fromStoredName("Q_360P").targetQn)
+        assertEquals(listOf("自动", "720P", "360P"), CastQualityPreference.entries.map { it.label })
 
         val validCookie = "SESSDATA=aaa; bili_jct=bbb; DedeUserID=10086"
         assertTrue(
-            com.karanavi.app.data.repository.UserPreferencesRepository.canModifyRemoteFolder(
+            BiliAuthRepository.canModifyRemoteFolder(
                 folderCreatorMid = 10086L,
                 cookie = validCookie,
                 currentUserMid = 10086L,
@@ -582,7 +584,7 @@ class DomainAndFilterTest {
         )
         // 非本人创建的订阅收藏夹不允许远端写操作
         assertFalse(
-            com.karanavi.app.data.repository.UserPreferencesRepository.canModifyRemoteFolder(
+            BiliAuthRepository.canModifyRemoteFolder(
                 folderCreatorMid = 99999L,
                 cookie = validCookie,
                 currentUserMid = 10086L,
@@ -591,7 +593,7 @@ class DomainAndFilterTest {
         )
         // 缺少 bili_jct 或已过期时禁止
         assertFalse(
-            com.karanavi.app.data.repository.UserPreferencesRepository.canModifyRemoteFolder(
+            BiliAuthRepository.canModifyRemoteFolder(
                 folderCreatorMid = 10086L,
                 cookie = "SESSDATA=aaa",
                 currentUserMid = 10086L,
@@ -599,7 +601,7 @@ class DomainAndFilterTest {
             )
         )
         assertFalse(
-            com.karanavi.app.data.repository.UserPreferencesRepository.canModifyRemoteFolder(
+            BiliAuthRepository.canModifyRemoteFolder(
                 folderCreatorMid = 10086L,
                 cookie = validCookie,
                 currentUserMid = 10086L,

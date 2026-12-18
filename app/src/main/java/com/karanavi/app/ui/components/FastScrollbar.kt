@@ -30,6 +30,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -132,7 +133,25 @@ fun VerticalFastScrollbar(
         MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    // 直接读取最新 State.value，修复原先 pointerInput 捕获初始 trackHeightPx == 0 导致拖动失效的问题
+    // 直接读取最新 State.value，并在连续拖动时合并/取消未执行的旧滚动任务，避免高刷屏协程堆积卡顿
+    val dragScrollState = remember {
+        object {
+            var job: Job? = null
+            var lastIndex: Int = -1
+            var lastOffset: Int = -1
+        }
+    }
+
+    fun dispatchScroll(index: Int, offset: Int) {
+        if (index == dragScrollState.lastIndex && offset == dragScrollState.lastOffset) return
+        dragScrollState.lastIndex = index
+        dragScrollState.lastOffset = offset
+        dragScrollState.job?.cancel()
+        dragScrollState.job = scope.launch {
+            listState.scrollToItem(index, offset)
+        }
+    }
+
     fun jumpToY(yPx: Float) {
         val totalItems = listState.layoutInfo.totalItemsCount
         val usableTrack = (trackHeightPx - verticalPaddingPx * 2f).coerceAtLeast(0f)
@@ -145,16 +164,14 @@ fun VerticalFastScrollbar(
         val yFraction = ((yPx - verticalPaddingPx - thumbHeight / 2f) / maxTravel).coerceIn(0f, 1f)
         val maxIndex = (totalItems - 1).coerceAtLeast(0)
         if (yFraction >= 0.995f) {
-            scope.launch { listState.scrollToItem(maxIndex, 100_000) }
+            dispatchScroll(maxIndex, 100_000)
             return
         }
         val maxFirstIndex = (totalItems - metrics.approxVisibleCount).coerceAtLeast(1)
         val targetFloat = yFraction * maxFirstIndex
         val targetIndex = targetFloat.toInt().coerceIn(0, maxIndex)
         val targetOffset = ((targetFloat - targetIndex) * metrics.avgItemSize).roundToInt()
-        scope.launch {
-            listState.scrollToItem(targetIndex, targetOffset)
-        }
+        dispatchScroll(targetIndex, targetOffset)
     }
 
     Box(
@@ -164,6 +181,8 @@ fun VerticalFastScrollbar(
             .onSizeChanged { size -> trackHeightPx = size.height.toFloat() }
             .pointerInput(listState) {
                 detectTapGestures { offset ->
+                    dragScrollState.lastIndex = -1
+                    dragScrollState.lastOffset = -1
                     jumpToY(offset.y)
                 }
             }
@@ -171,10 +190,20 @@ fun VerticalFastScrollbar(
                 detectVerticalDragGestures(
                     onDragStart = { offset ->
                         isDragging = true
+                        dragScrollState.lastIndex = -1
+                        dragScrollState.lastOffset = -1
                         jumpToY(offset.y)
                     },
-                    onDragEnd = { isDragging = false },
-                    onDragCancel = { isDragging = false },
+                    onDragEnd = {
+                        isDragging = false
+                        dragScrollState.lastIndex = -1
+                        dragScrollState.lastOffset = -1
+                    },
+                    onDragCancel = {
+                        isDragging = false
+                        dragScrollState.lastIndex = -1
+                        dragScrollState.lastOffset = -1
+                    },
                     onVerticalDrag = { change, _ ->
                         change.consume()
                         jumpToY(change.position.y)

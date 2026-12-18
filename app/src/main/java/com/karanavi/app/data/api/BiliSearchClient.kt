@@ -7,17 +7,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
-data class BiliSearchVideoItem(
-    val aid: Long,
-    val bvid: String,
-    val title: String,
-    val author: String,
-    val coverUrl: String,
-    val durationText: String,
-    val durationSeconds: Int,
-    val playCount: Long,
-    val pubDate: Long
-)
+typealias BiliSearchVideoItem = com.karanavi.app.domain.model.BiliSearchVideoItem
 
 /**
  * B 站站内伴奏直搜客户端：
@@ -25,7 +15,85 @@ data class BiliSearchVideoItem(
  * - 否则默认分别以「原词 + KTV」「原词 + 卡拉OK」「原词 + ニコカラ」并发三路 WBI 搜索，
  *   按轮询顺序去重合并并截取前 10 条，确保中/日/韩等伴奏稿件均衡召回。
  */
-object BiliSearchClient {
+class BiliSearchClient(
+    private val playUrlResolver: BiliPlayUrlResolver
+) {
+    suspend fun searchKaraokeVideos(
+        api: BilibiliApi,
+        rawQuery: String,
+        limit: Int = 10
+    ): Result<List<BiliSearchVideoItem>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val queries = buildSearchQueries(rawQuery)
+            if (queries.isEmpty()) return@runCatching emptyList()
+
+            playUrlResolver.ensureBuvid3(api)
+            val perQueryPageSize = if (queries.size == 1) limit.coerceAtLeast(10) else 6
+
+            val outcomes = coroutineScope {
+                queries.map { q ->
+                    async {
+                        runCatching { fetchSingleSearch(api, q, pageSize = perQueryPageSize) }
+                    }
+                }.awaitAll()
+            }
+
+            val succeededLists = outcomes.mapNotNull { it.getOrNull() }
+            if (succeededLists.isEmpty()) {
+                val firstErr = outcomes.firstNotNullOfOrNull { it.exceptionOrNull() }
+                throw firstErr ?: IllegalStateException("Bilibili搜索请求失败")
+            }
+
+            mergeAndDedupeTop(succeededLists, limit = limit)
+        }
+    }
+
+    private suspend fun fetchSingleSearch(
+        api: BilibiliApi,
+        keyword: String,
+        pageSize: Int,
+        allowRetryOn403: Boolean = true
+    ): List<BiliSearchVideoItem> {
+        val mixinKey = playUrlResolver.getOrFetchMixinKey(api)
+            ?: error("获取Bilibili搜索签名密钥失败")
+        val params = mutableMapOf(
+            "search_type" to "video",
+            "keyword" to keyword,
+            "page" to "1",
+            "page_size" to pageSize.toString(),
+            "order" to "totalrank"
+        )
+        val signed = WbiSignature.signParams(params, mixinKey)
+        val resp = api.searchByType(signed)
+        if (resp.code == -403 && allowRetryOn403) {
+            playUrlResolver.invalidateWbiCache()
+            return fetchSingleSearch(api, keyword, pageSize, allowRetryOn403 = false)
+        }
+        if (resp.code != 0) {
+            error(resp.message.ifBlank { "Bilibili搜索失败 (code=${resp.code})" })
+        }
+        return resp.data?.result.orEmpty()
+            .filter { it.bvid.isNotBlank() }
+            .map { it.toDomainItem() }
+    }
+
+    private fun SearchVideoItemDto.toDomainItem(): BiliSearchVideoItem {
+        val cleanTitle = stripHtmlAndEntities(title)
+        val resolvedAid = aid.takeIf { it > 0L } ?: BiliPlayUrlResolver.bv2av(bvid) ?: 0L
+        return BiliSearchVideoItem(
+            aid = resolvedAid,
+            bvid = bvid.trim(),
+            title = cleanTitle.ifBlank { bvid.trim() },
+            author = stripHtmlAndEntities(author),
+            coverUrl = normalizePicUrl(pic),
+            durationText = duration.trim(),
+            durationSeconds = parseDurationToSeconds(duration),
+            playCount = play.coerceAtLeast(0L),
+            pubDate = pubdate.coerceAtLeast(0L)
+        )
+    }
+
+    companion object {
     private val htmlTagRegex = Regex("<[^>]+>")
     private val whitespaceRegex = Regex("\\s+")
     private val karaokeKeywordRegex = Regex(
@@ -99,79 +167,5 @@ object BiliSearchClient {
         }
         return merged
     }
-
-    suspend fun searchKaraokeVideos(
-        api: BilibiliApi,
-        rawQuery: String,
-        limit: Int = 10
-    ): Result<List<BiliSearchVideoItem>> = withContext(Dispatchers.IO) {
-        runCatching {
-            val queries = buildSearchQueries(rawQuery)
-            if (queries.isEmpty()) return@runCatching emptyList()
-
-            BiliPlayUrlResolver.ensureBuvid3(api)
-            val perQueryPageSize = if (queries.size == 1) limit.coerceAtLeast(10) else 6
-
-            val outcomes = coroutineScope {
-                queries.map { q ->
-                    async {
-                        runCatching { fetchSingleSearch(api, q, pageSize = perQueryPageSize) }
-                    }
-                }.awaitAll()
-            }
-
-            val succeededLists = outcomes.mapNotNull { it.getOrNull() }
-            if (succeededLists.isEmpty()) {
-                val firstErr = outcomes.firstNotNullOfOrNull { it.exceptionOrNull() }
-                throw firstErr ?: IllegalStateException("Bilibili搜索请求失败")
-            }
-
-            mergeAndDedupeTop(succeededLists, limit = limit)
-        }
-    }
-
-    private suspend fun fetchSingleSearch(
-        api: BilibiliApi,
-        keyword: String,
-        pageSize: Int,
-        allowRetryOn403: Boolean = true
-    ): List<BiliSearchVideoItem> {
-        val mixinKey = BiliPlayUrlResolver.getOrFetchMixinKey(api)
-            ?: error("获取Bilibili搜索签名密钥失败")
-        val params = mutableMapOf(
-            "search_type" to "video",
-            "keyword" to keyword,
-            "page" to "1",
-            "page_size" to pageSize.toString(),
-            "order" to "totalrank"
-        )
-        val signed = WbiSignature.signParams(params, mixinKey)
-        val resp = api.searchByType(signed)
-        if (resp.code == -403 && allowRetryOn403) {
-            BiliPlayUrlResolver.invalidateWbiCache()
-            return fetchSingleSearch(api, keyword, pageSize, allowRetryOn403 = false)
-        }
-        if (resp.code != 0) {
-            error(resp.message.ifBlank { "Bilibili搜索失败 (code=${resp.code})" })
-        }
-        return resp.data?.result.orEmpty()
-            .filter { it.bvid.isNotBlank() }
-            .map { it.toDomainItem() }
-    }
-
-    private fun SearchVideoItemDto.toDomainItem(): BiliSearchVideoItem {
-        val cleanTitle = stripHtmlAndEntities(title)
-        val resolvedAid = aid.takeIf { it > 0L } ?: BiliPlayUrlResolver.bv2av(bvid) ?: 0L
-        return BiliSearchVideoItem(
-            aid = resolvedAid,
-            bvid = bvid.trim(),
-            title = cleanTitle.ifBlank { bvid.trim() },
-            author = stripHtmlAndEntities(author),
-            coverUrl = normalizePicUrl(pic),
-            durationText = duration.trim(),
-            durationSeconds = parseDurationToSeconds(duration),
-            playCount = play.coerceAtLeast(0L),
-            pubDate = pubdate.coerceAtLeast(0L)
-        )
     }
 }

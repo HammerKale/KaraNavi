@@ -5,68 +5,65 @@ import androidx.lifecycle.viewModelScope
 import com.karanavi.app.data.db.dao.CategoryWithCount
 import com.karanavi.app.data.db.dao.PlaylistWithCount
 import com.karanavi.app.data.db.model.SongItem
-import com.karanavi.app.data.repository.FavoriteRepository
+import com.karanavi.app.data.repository.CategoryRepository
+import com.karanavi.app.data.repository.PlayHistoryRepository
+import com.karanavi.app.data.repository.PlaylistRepository
+import com.karanavi.app.data.repository.SongRepository
+import com.karanavi.app.ui.common.SongActionDelegate
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class HistoryViewModel(
-    private val repository: FavoriteRepository
+    private val playHistoryRepository: PlayHistoryRepository,
+    private val playlistRepository: PlaylistRepository,
+    private val songRepository: SongRepository,
+    private val categoryRepository: CategoryRepository
 ) : ViewModel() {
 
+    private val songActionDelegate = SongActionDelegate(
+        songRepository = songRepository,
+        categoryRepository = categoryRepository,
+        playlistRepository = playlistRepository,
+        playHistoryRepository = playHistoryRepository,
+        scope = viewModelScope
+    )
+
     val historySongs: StateFlow<List<SongItem>> =
-        repository.getRecentHistory()
+        playHistoryRepository.getRecentHistory()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val allPlaylists: StateFlow<List<PlaylistWithCount>> =
-        repository.getAllPlaylistsWithCount()
+        playlistRepository.getAllPlaylistsWithCount()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun deleteHistoryEntry(songId: Long) {
         viewModelScope.launch {
-            repository.deletePlayHistory(songId)
+            playHistoryRepository.deletePlayHistory(songId)
         }
     }
 
     fun clearHistory() {
         viewModelScope.launch {
-            repository.clearHistory()
+            playHistoryRepository.clearHistory()
         }
     }
 
-    fun toggleStarred(song: SongItem) {
-        viewModelScope.launch {
-            repository.toggleStarred(song.id, song.isStarred)
-        }
-    }
+    fun toggleStarred(song: SongItem) = songActionDelegate.toggleStarred(song)
 
-    fun deleteSong(songId: Long) {
-        viewModelScope.launch {
-            repository.deleteSong(songId)
-        }
-    }
+    fun deleteSong(songId: Long) = songActionDelegate.deleteSong(songId)
 
-    fun recordPlay(songId: Long) {
-        viewModelScope.launch {
-            repository.recordPlayHistory(songId)
-        }
-    }
+    fun recordPlay(songId: Long) = songActionDelegate.recordPlay(songId)
 
     suspend fun getCategoryIdsForSong(songId: Long): List<Long> =
-        repository.getCategoryIdsForSong(songId)
+        songActionDelegate.getCategoryIdsForSong(songId)
 
     suspend fun getCategoriesForFolder(mediaId: Long): List<CategoryWithCount> =
-        repository.getCategoriesWithCountForFolderOnce(mediaId)
+        songActionDelegate.getCategoriesForFolder(mediaId)
 
-    fun createCategoryForFolder(mediaId: Long, name: String, onCreated: (Long, List<CategoryWithCount>) -> Unit) {
-        if (mediaId <= 0L) return
-        viewModelScope.launch {
-            val id = repository.createIpCategory(mediaId, name)
-            val updated = repository.getCategoriesWithCountForFolderOnce(mediaId)
-            onCreated(id, updated)
-        }
-    }
+    fun createCategoryForFolder(mediaId: Long, name: String, onCreated: (Long, List<CategoryWithCount>) -> Unit) =
+        songActionDelegate.createCategoryAndReload(mediaId, name, onCreated)
 
     fun updateSong(
         songId: Long,
@@ -74,26 +71,11 @@ class HistoryViewModel(
         artist: String?,
         language: String,
         categoryIds: List<Long>
-    ) {
-        viewModelScope.launch {
-            repository.updateSongDetails(songId, songName, artist, language, categoryIds)
-        }
-    }
+    ) = songActionDelegate.updateSong(songId, songName, artist, language, categoryIds)
 
-    fun addSongToPlaylist(playlistId: Long, songId: Long, onDone: () -> Unit = {}) {
-        viewModelScope.launch {
-            repository.addSongsToPlaylist(playlistId, listOf(songId))
-            onDone()
-        }
-    }
+    fun addSongToPlaylist(playlistId: Long, songId: Long, onDone: () -> Unit = {}) =
+        songActionDelegate.addSongToPlaylist(playlistId, songId, onDone)
 
-    fun createPlaylistAndAddSong(name: String, songId: Long, onDone: () -> Unit = {}) {
-        val trimmed = name.trim()
-        if (trimmed.isEmpty()) return
-        viewModelScope.launch {
-            val id = repository.createPlaylist(trimmed)
-            repository.addSongsToPlaylist(id, listOf(songId))
-            onDone()
-        }
-    }
+    fun createPlaylistAndAddSong(name: String, songId: Long, onDone: () -> Unit = {}) =
+        songActionDelegate.createPlaylistAndAddSong(name, songId, onDone)
 }

@@ -4,21 +4,40 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.runtime.staticCompositionLocalOf
 import com.karanavi.app.cast.DlnaCastManager
-import com.karanavi.app.cast.PlayTargetMode
 import com.karanavi.app.data.db.model.SongItem
+import com.karanavi.app.domain.model.PlayTargetMode
 
 /**
- * 负责点歌触发分发（DLNA 局域网直投 / 唤起 Bilibili 客户端），隔离 Repository 对 Context / Intent / Toast 的依赖
+ * 显式注入的投屏管理器与点歌分发器 CompositionLocal，替代静态服务定位器。
+ */
+val LocalDlnaCastManager = staticCompositionLocalOf<DlnaCastManager?> { null }
+val LocalSongPlaybackLauncher = staticCompositionLocalOf<SongPlaybackLauncher?> { null }
+
+/**
+ * 可注入的点歌分发器（DLNA 局域网直投 / 唤起 Bilibili 客户端），无全局可变状态。
+ */
+class SongPlaybackLauncher(
+    private val castManager: DlnaCastManager
+) {
+    fun openSong(context: Context, song: SongItem, pageNumToPlay: Int? = null) {
+        if (castManager.playTargetMode.value == PlayTargetMode.DLNA_CAST) {
+            castManager.requestCastSong(song, pageNumToPlay)
+            return
+        }
+        BiliPlayerLauncher.openInBilibiliClient(context, song, pageNumToPlay)
+    }
+
+    fun openInBilibiliClient(context: Context, song: SongItem, pageNumToPlay: Int? = null) {
+        BiliPlayerLauncher.openInBilibiliClient(context, song, pageNumToPlay)
+    }
+}
+
+/**
+ * 纯无状态的 Bilibili 客户端唤起与分P链接构造工具。
  */
 object BiliPlayerLauncher {
-
-    @Volatile
-    var castManagerProvider: (() -> DlnaCastManager)? = null
-
-    @Volatile
-    var castManager: DlnaCastManager? = null
-        get() = field ?: castManagerProvider?.invoke()
 
     private val bilibiliClientPackages = listOf(
         "tv.danmaku.bili",
@@ -47,15 +66,6 @@ object BiliPlayerLauncher {
             schemeUrl = "bilibili://video/${song.bvid}?p=$pNum&page=$pNum$cidParam",
             webUrl = "https://www.bilibili.com/video/${song.bvid}?p=$pNum"
         )
-    }
-
-    fun openSong(context: Context, song: SongItem, pageNumToPlay: Int? = null) {
-        val manager = castManager
-        if (manager != null && manager.playTargetMode.value == PlayTargetMode.DLNA_CAST) {
-            manager.requestCastSong(song, pageNumToPlay)
-            return
-        }
-        openInBilibiliClient(context, song, pageNumToPlay)
     }
 
     fun openInBilibiliClient(context: Context, song: SongItem, pageNumToPlay: Int? = null) {

@@ -1,7 +1,6 @@
 package com.karanavi.app.domain.sync
 
-import com.karanavi.app.data.api.model.FavMediaItem
-import com.karanavi.app.data.api.model.VideoPageItem
+import com.karanavi.app.domain.model.VideoPageInfo
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -13,8 +12,8 @@ data class SyncAiConfig(
 
 @Serializable
 data class FetchedVideoData(
-    val media: FavMediaItem,
-    val pages: List<VideoPageItem> = emptyList(),
+    val media: RemoteMediaItem,
+    val pages: List<VideoPageInfo> = emptyList(),
     val tags: List<String> = emptyList()
 )
 

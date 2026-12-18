@@ -39,7 +39,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +58,8 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
 import com.karanavi.app.cast.DlnaCastManager
+import com.karanavi.app.ui.common.LocalTabChromeController
+import com.karanavi.app.ui.common.TabChromeController
 import com.karanavi.app.ui.components.CastStatusBanner
 import com.karanavi.app.ui.components.DlnaDevicePickerSheet
 import com.karanavi.app.ui.components.LocalBottomBarInset
@@ -86,11 +90,8 @@ private sealed interface AppRoute {
 
 @Composable
 fun MainScreen(
-    homeViewModel: HomeViewModel,
-    categoryViewModel: CategoryViewModel,
-    playlistViewModel: PlaylistViewModel,
-    historyViewModel: HistoryViewModel,
-    settingsViewModel: SettingsViewModel
+    viewModelFactory: ViewModelProvider.Factory,
+    castManager: DlnaCastManager? = null
 ) {
     var currentTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
     val backStack = remember { mutableStateListOf<AppRoute>(AppRoute.MainTabs) }
@@ -106,8 +107,6 @@ fun MainScreen(
             backStack.removeAt(backStack.lastIndex)
         }
     }
-
-    val castManager = remember { BiliPlayerLauncher.castManager }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -127,15 +126,13 @@ fun MainScreen(
                             MainTabsShell(
                                 currentTab = currentTab,
                                 onSelectTab = { currentTab = it },
-                                homeViewModel = homeViewModel,
-                                categoryViewModel = categoryViewModel,
-                                playlistViewModel = playlistViewModel,
-                                historyViewModel = historyViewModel,
+                                viewModelFactory = viewModelFactory,
                                 castManager = castManager,
                                 onNavigateToSettings = { pushRoute(AppRoute.Settings) }
                             )
                         }
                         is AppRoute.Settings -> NavEntry(route) {
+                            val settingsViewModel: SettingsViewModel = viewModel(factory = viewModelFactory)
                             SettingsScreen(
                                 viewModel = settingsViewModel,
                                 onBack = { popRoute() }
@@ -201,14 +198,11 @@ private fun CastStatusBannerHost(
 private fun MainTabsShell(
     currentTab: MainTab,
     onSelectTab: (MainTab) -> Unit,
-    homeViewModel: HomeViewModel,
-    categoryViewModel: CategoryViewModel,
-    playlistViewModel: PlaylistViewModel,
-    historyViewModel: HistoryViewModel,
+    viewModelFactory: ViewModelProvider.Factory,
     castManager: DlnaCastManager?,
     onNavigateToSettings: () -> Unit
 ) {
-    val isHomeSelectionMode by homeViewModel.isSelectionMode.collectAsStateWithLifecycle()
+    val chromeController = remember { TabChromeController() }
     val saveableStateHolder = rememberSaveableStateHolder()
 
     // 将各页滚动状态提升至此，确保跨 Tab 切换后保留位置，重复点击当前 Tab 时精准回顶
@@ -229,28 +223,22 @@ private fun MainTabsShell(
     val scrollDeltaHolder = remember { object { var value = 0f } }
     val scrollThresholdPx = with(LocalDensity.current) { 12.dp.toPx() }
 
-    val catSel by categoryViewModel.selectedCategory.collectAsStateWithLifecycle()
-    val catArtist by categoryViewModel.selectedArtistKey.collectAsStateWithLifecycle()
-    val catUncat by categoryViewModel.viewingUncategorized.collectAsStateWithLifecycle()
-    val plSelId by playlistViewModel.selectedPlaylistId.collectAsStateWithLifecycle()
-
-    LaunchedEffect(currentTab, catSel, catArtist, catUncat, plSelId) {
+    LaunchedEffect(currentTab, chromeController.showBottomBarSignal) {
         isBottomBarVisible = true
         scrollDeltaHolder.value = 0f
+        if (currentTab != MainTab.HOME) {
+            chromeController.setBottomBarSuppressed(false)
+        }
     }
 
-    val activeListState = when (currentTab) {
+    val activeListState = chromeController.activeListState ?: when (currentTab) {
         MainTab.HOME -> homeListState
-        MainTab.CATEGORY -> if (catSel != null || catArtist != null || catUncat) {
-            categoryDetailListState
-        } else {
-            categoryTreeListState
-        }
-        MainTab.PLAYLIST -> if (plSelId != null) playlistDetailListState else playlistListState
+        MainTab.CATEGORY -> categoryTreeListState
+        MainTab.PLAYLIST -> playlistListState
         MainTab.HISTORY -> historyListState
     }
 
-    // 使用 snapshotFlow 仅观察当前活跃列表是否到顶，避免组合阶段订阅 7 个 LazyListState.canScrollBackward
+    // 仅观察当前活跃列表是否到顶，壳层无需直接耦合子 ViewModel 内部状态流
     LaunchedEffect(activeListState) {
         snapshotFlow { !activeListState.canScrollBackward }
             .distinctUntilChanged()
@@ -282,7 +270,7 @@ private fun MainTabsShell(
         }
     }
 
-    val showBottomBar = isBottomBarVisible && !(currentTab == MainTab.HOME && isHomeSelectionMode)
+    val showBottomBar = isBottomBarVisible && !chromeController.isBottomBarSuppressed
     val density = LocalDensity.current
     val navBarInsetDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val navBarInsetPx = with(density) { navBarInsetDp.toPx() }
@@ -304,7 +292,10 @@ private fun MainTabsShell(
                 .padding(innerPadding)
                 .nestedScroll(bottomBarScrollConnection)
         ) {
-            CompositionLocalProvider(LocalBottomBarInset provides bottomOverlayInsetDp) {
+            CompositionLocalProvider(
+                LocalBottomBarInset provides bottomOverlayInsetDp,
+                LocalTabChromeController provides chromeController
+            ) {
                 AnimatedContent(
                     targetState = currentTab,
                     transitionSpec = {
@@ -314,30 +305,42 @@ private fun MainTabsShell(
                 ) { tab ->
                     saveableStateHolder.SaveableStateProvider(key = tab.name) {
                         when (tab) {
-                            MainTab.HOME -> HomeScreen(
-                                viewModel = homeViewModel,
-                                onNavigateToSettings = onNavigateToSettings,
-                                listState = homeListState,
-                                scrollToTopTrigger = homeScrollToTopTrigger
-                            )
-                            MainTab.CATEGORY -> CategoryScreen(
-                                viewModel = categoryViewModel,
-                                treeListState = categoryTreeListState,
-                                mergeListState = categoryMergeListState,
-                                detailListState = categoryDetailListState,
-                                scrollToTopTrigger = categoryScrollToTopTrigger
-                            )
-                            MainTab.PLAYLIST -> PlaylistScreen(
-                                viewModel = playlistViewModel,
-                                listState = playlistListState,
-                                detailListState = playlistDetailListState,
-                                scrollToTopTrigger = playlistScrollToTopTrigger
-                            )
-                            MainTab.HISTORY -> HistoryScreen(
-                                viewModel = historyViewModel,
-                                listState = historyListState,
-                                scrollToTopTrigger = historyScrollToTopTrigger
-                            )
+                            MainTab.HOME -> {
+                                val homeViewModel: HomeViewModel = viewModel(factory = viewModelFactory)
+                                HomeScreen(
+                                    viewModel = homeViewModel,
+                                    onNavigateToSettings = onNavigateToSettings,
+                                    listState = homeListState,
+                                    scrollToTopTrigger = homeScrollToTopTrigger
+                                )
+                            }
+                            MainTab.CATEGORY -> {
+                                val categoryViewModel: CategoryViewModel = viewModel(factory = viewModelFactory)
+                                CategoryScreen(
+                                    viewModel = categoryViewModel,
+                                    treeListState = categoryTreeListState,
+                                    mergeListState = categoryMergeListState,
+                                    detailListState = categoryDetailListState,
+                                    scrollToTopTrigger = categoryScrollToTopTrigger
+                                )
+                            }
+                            MainTab.PLAYLIST -> {
+                                val playlistViewModel: PlaylistViewModel = viewModel(factory = viewModelFactory)
+                                PlaylistScreen(
+                                    viewModel = playlistViewModel,
+                                    listState = playlistListState,
+                                    detailListState = playlistDetailListState,
+                                    scrollToTopTrigger = playlistScrollToTopTrigger
+                                )
+                            }
+                            MainTab.HISTORY -> {
+                                val historyViewModel: HistoryViewModel = viewModel(factory = viewModelFactory)
+                                HistoryScreen(
+                                    viewModel = historyViewModel,
+                                    listState = historyListState,
+                                    scrollToTopTrigger = historyScrollToTopTrigger
+                                )
+                            }
                         }
                     }
                 }

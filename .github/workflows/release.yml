@@ -1,0 +1,108 @@
+name: Release APK
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag name (e.g. v1.0.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+    env:
+      CI: "true"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release tag
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG_NAME="${{ inputs.tag }}"
+          else
+            TAG_NAME="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode release signing keystore
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.KARANAVI_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.KARANAVI_KEYSTORE_PASSWORD }}
+          KEY_ALIAS_VAL: ${{ secrets.KARANAVI_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KARANAVI_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASS" ] || [ -z "$KEY_ALIAS_VAL" ] || [ -z "$KEY_PASS" ]; then
+            echo "::error::Missing release signing secrets (KARANAVI_KEYSTORE_BASE64 / PASSWORD / ALIAS / KEY_PASSWORD)."
+            exit 1
+          fi
+          KEYSTORE_PATH="${RUNNER_TEMP}/karanavi-release.jks"
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE_PATH"
+          echo "KARANAVI_KEYSTORE_PATH=${KEYSTORE_PATH}" >> "$GITHUB_ENV"
+          echo "KARANAVI_KEYSTORE_PASSWORD=${KEYSTORE_PASS}" >> "$GITHUB_ENV"
+          echo "KARANAVI_KEY_ALIAS=${KEY_ALIAS_VAL}" >> "$GITHUB_ENV"
+          echo "KARANAVI_KEY_PASSWORD=${KEY_PASS}" >> "$GITHUB_ENV"
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x ./gradlew
+
+      - name: Run unit tests, Detekt, and build signed release APK
+        run: ./gradlew testDebugUnitTest detekt assembleRelease --stacktrace
+
+      - name: Prepare release APK asset
+        shell: bash
+        run: |
+          mkdir -p dist
+          APK_SRC="app/build/outputs/apk/release/app-release.apk"
+          APK_DST="dist/KaraNavi-${{ steps.meta.outputs.tag }}.apk"
+          cp "$APK_SRC" "$APK_DST"
+          sha256sum "$APK_DST" > "${APK_DST}.sha256"
+          ls -lh dist/
+
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KaraNavi-${{ steps.meta.outputs.tag }}
+          path: dist/
+
+      - name: Create or update draft GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          APK_FILE="dist/KaraNavi-${TAG}.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_FILE" --clobber
+          else
+            gh release create "$TAG" "$APK_FILE" \
+              --draft \
+              --title "KaraNavi ${TAG}" \
+              --generate-notes
+          fi

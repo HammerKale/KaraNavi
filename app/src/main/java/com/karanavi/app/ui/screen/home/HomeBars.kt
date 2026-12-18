@@ -1,0 +1,626 @@
+package com.karanavi.app.ui.screen.home
+
+import android.widget.Toast
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Label
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.outlined.Cast
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.CastConnected
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.SelectAll
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.karanavi.app.data.db.dao.FolderWithStats
+import com.karanavi.app.domain.model.SongLanguage
+import com.karanavi.app.ui.components.AppSearchBar
+import com.karanavi.app.ui.components.BiliAvatarImage
+import com.karanavi.app.ui.components.BiliSearchPreviewSheet
+import com.karanavi.app.ui.components.FolderSwitcherBox
+import com.karanavi.app.ui.util.BiliPlayerLauncher
+import com.karanavi.app.ui.util.LocalDlnaCastManager
+import com.karanavi.app.ui.util.LocalSongPlaybackLauncher
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+
+@Composable
+internal fun HomeSearchBarSlot(
+    viewModel: HomeViewModel,
+    modifier: Modifier = Modifier
+) {
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    AppSearchBar(
+        query = searchQuery,
+        onQueryChange = viewModel::onSearchQueryChanged,
+        modifier = modifier
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun HomeTopAppBar(
+    folders: List<FolderWithStats>,
+    activeFolderId: Long,
+    isAllFoldersMode: Boolean,
+    isSyncing: Boolean,
+    isBiliLoggedIn: Boolean,
+    biliUserAvatar: String,
+    onSelectFolder: (Long) -> Unit,
+    onRequestAddFolder: () -> Unit,
+    onRequestDeleteFolder: (FolderWithStats) -> Unit,
+    onSyncClick: () -> Unit,
+    onSettingsClick: () -> Unit
+) {
+    TopAppBar(
+        windowInsets = WindowInsets(0, 0, 0, 0),
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "点歌",
+                    style = MaterialTheme.typography.titleLarge
+                )
+                FolderSwitcherBox(
+                    folders = folders,
+                    activeFolderId = activeFolderId,
+                    onSelectFolder = onSelectFolder,
+                    onRequestAddFolder = onRequestAddFolder,
+                    onRequestDeleteFolder = onRequestDeleteFolder,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+            }
+        },
+        actions = {
+            val defaultActionTint = MaterialTheme.colorScheme.onSurfaceVariant
+            CastActionIconButton(defaultTint = defaultActionTint)
+            if (!isAllFoldersMode) {
+                IconButton(onClick = onSyncClick, enabled = !isSyncing) {
+                    Icon(
+                        imageVector = Icons.Outlined.Sync,
+                        contentDescription = "同步收藏夹",
+                        tint = if (isSyncing) MaterialTheme.colorScheme.primary else defaultActionTint,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+            IconButton(onClick = onSettingsClick) {
+                if (isBiliLoggedIn && biliUserAvatar.isNotBlank()) {
+                    BiliAvatarImage(
+                        url = biliUserAvatar,
+                        contentDescription = "设置与账号",
+                        placeholderIconSize = 14.dp,
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.Settings,
+                        contentDescription = "设置",
+                        tint = defaultActionTint,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        },
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.background
+        )
+    )
+}
+
+@Composable
+internal fun BiliSearchPreviewHost(
+    viewModel: HomeViewModel,
+    allFolders: List<FolderWithStats>,
+    onGoSettings: () -> Unit
+) {
+    val previewState by viewModel.biliPreviewState.collectAsStateWithLifecycle()
+    val item = previewState.item ?: return
+    val context = LocalContext.current
+    val playbackLauncher = LocalSongPlaybackLauncher.current
+    val ownedFolders by viewModel.ownedFolders.collectAsStateWithLifecycle()
+    val playTargetMode by viewModel.playTargetMode.collectAsStateWithLifecycle()
+
+    BiliSearchPreviewSheet(
+        item = item,
+        isLoading = previewState.isLoading,
+        detail = previewState.detail,
+        error = previewState.error,
+        isCollecting = previewState.isCollecting,
+        collectedFolderIds = previewState.collectedFolderIds,
+        ownedFolders = ownedFolders,
+        allFolders = allFolders,
+        playTargetMode = playTargetMode,
+        onRetryLoad = { viewModel.openBiliPreview(item) },
+        onPlayTempSong = { tempSong, pageNum ->
+            viewModel.dismissBiliPreview()
+            playbackLauncher?.openSong(context, tempSong, pageNum)
+                ?: BiliPlayerLauncher.openInBilibiliClient(context, tempSong, pageNum)
+        },
+        onCollectToFolder = { mediaId ->
+            viewModel.collectPreviewToFolder(mediaId) { _, msg ->
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            }
+        },
+        onGoSettings = onGoSettings,
+        onDismiss = viewModel::dismissBiliPreview
+    )
+}
+
+@Composable
+internal fun CookieExpiredBannerHost(
+    viewModel: HomeViewModel,
+    onGoSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isExpired by viewModel.isCookieExpired.collectAsStateWithLifecycle()
+    val isDismissed by viewModel.isExpiryBannerDismissed.collectAsStateWithLifecycle()
+    if (!isExpired || isDismissed) return
+
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Bilibili登录已过期",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                onClick = onGoSettings,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                modifier = Modifier.height(30.dp)
+            ) {
+                Text(
+                    text = "重新登录",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
+            }
+            IconButton(
+                onClick = { viewModel.dismissExpiryBanner() },
+                modifier = Modifier.size(30.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "暂不提醒",
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CastActionIconButton(
+    defaultTint: Color
+) {
+    val castManager = LocalDlnaCastManager.current ?: return
+    val isCastActiveFlow = remember(castManager) {
+        castManager.castState
+            .map { it.selectedDevice != null || it.isCasting }
+            .distinctUntilChanged()
+    }
+    val isCastActive by isCastActiveFlow.collectAsStateWithLifecycle(initialValue = false)
+    IconButton(onClick = { castManager.openDevicePicker() }) {
+        Icon(
+            imageVector = if (isCastActive) {
+                Icons.Rounded.CastConnected
+            } else {
+                Icons.Outlined.Cast
+            },
+            contentDescription = "投屏设备",
+            tint = if (isCastActive) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                defaultTint
+            },
+            modifier = Modifier.size(22.dp)
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SelectionTopAppBar(
+    selectedCount: Int,
+    totalCount: Int,
+    allSelected: Boolean,
+    onExit: () -> Unit,
+    onDeleteSelected: () -> Unit,
+    onToggleSelectAll: () -> Unit
+) {
+    TopAppBar(
+        windowInsets = WindowInsets(0, 0, 0, 0),
+        navigationIcon = {
+            IconButton(onClick = onExit) {
+                Icon(Icons.Rounded.Close, contentDescription = "退出多选")
+            }
+        },
+        title = {
+            Text(
+                text = "已选 $selectedCount / $totalCount",
+                style = MaterialTheme.typography.titleLarge
+            )
+        },
+        actions = {
+            IconButton(
+                onClick = onDeleteSelected,
+                enabled = selectedCount > 0
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = "删除已选条目",
+                    tint = if (selectedCount > 0) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.error.copy(alpha = 0.38f)
+                    }
+                )
+            }
+            IconButton(onClick = onToggleSelectAll) {
+                Icon(
+                    imageVector = Icons.Rounded.SelectAll,
+                    contentDescription = if (allSelected) "取消全选" else "全选",
+                    tint = if (allSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                )
+            }
+        },
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
+        )
+    )
+}
+
+@Composable
+internal fun FilterChipStrip(
+    selectedFilter: QuickFilter,
+    selectedLanguage: SongLanguage?,
+    sortState: SongSortState,
+    onFilterSelected: (QuickFilter) -> Unit,
+    onLanguageSelected: (SongLanguage?) -> Unit,
+    onSortOptionSelected: (SongSortOption) -> Unit
+) {
+    var showLanguageMenu by remember { mutableStateOf(false) }
+    var showSortMenu by remember { mutableStateOf(false) }
+    val isCustomSort = sortState.option != SongSortOption.FAVORITE_ORDER ||
+        sortState.ascending != SongSortOption.FAVORITE_ORDER.defaultAscending
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        QuickFilter.entries.forEach { filter ->
+            FilterChip(
+                selected = selectedFilter == filter,
+                onClick = { onFilterSelected(filter) },
+                label = { Text(filter.title, style = MaterialTheme.typography.labelMedium) }
+            )
+        }
+
+        Box {
+            FilterChip(
+                selected = selectedLanguage != null,
+                onClick = { showLanguageMenu = true },
+                label = {
+                    Text(
+                        text = selectedLanguage?.label ?: "语种",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                },
+                trailingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.ArrowDropDown,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            )
+            DropdownMenu(
+                expanded = showLanguageMenu,
+                onDismissRequest = { showLanguageMenu = false }
+            ) {
+                DropdownMenuItem(
+                    text = { Text("全部语种") },
+                    onClick = {
+                        onLanguageSelected(null)
+                        showLanguageMenu = false
+                    }
+                )
+                SongLanguage.displayOrder.forEach { lang ->
+                    DropdownMenuItem(
+                        text = { Text(lang.label) },
+                        onClick = {
+                            onLanguageSelected(lang)
+                            showLanguageMenu = false
+                        }
+                    )
+                }
+            }
+        }
+
+        Box {
+            FilterChip(
+                selected = isCustomSort,
+                onClick = { showSortMenu = true },
+                label = {
+                    Text(
+                        text = if (isCustomSort) {
+                            "${sortState.option.title}${if (sortState.ascending) "↑" else "↓"}"
+                        } else {
+                            "排序"
+                        },
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                },
+                trailingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.ArrowDropDown,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            )
+            DropdownMenu(
+                expanded = showSortMenu,
+                onDismissRequest = { showSortMenu = false }
+            ) {
+                SongSortOption.entries.forEach { option ->
+                    val isSelected = sortState.option == option
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = option.title,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
+                            )
+                        },
+                        trailingIcon = if (isSelected) {
+                            {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = if (sortState.ascending) "正序" else "倒序",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Icon(
+                                        imageVector = if (sortState.ascending) {
+                                            Icons.Rounded.ArrowUpward
+                                        } else {
+                                            Icons.Rounded.ArrowDownward
+                                        },
+                                        contentDescription = if (sortState.ascending) "正序" else "倒序",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                        } else null,
+                        onClick = {
+                            onSortOptionSelected(option)
+                            showSortMenu = false
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun HomeUtilityBar(
+    songCount: Int,
+    pendingConfirmCount: Int,
+    isSelectionMode: Boolean,
+    canToggleSelection: Boolean,
+    onDuplicateClick: () -> Unit,
+    onRandomPlay: () -> Unit,
+    onToggleSelectionMode: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "共 $songCount 首",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (pendingConfirmCount > 0) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onDuplicateClick)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Checklist,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "$pendingConfirmCount 项待确认",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
+            }
+        }
+
+        if (!isSelectionMode && songCount > 0) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                TextButton(
+                    onClick = onRandomPlay,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    modifier = Modifier.height(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shuffle,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("随机点歌", style = MaterialTheme.typography.labelMedium)
+                }
+
+                if (canToggleSelection) {
+                    TextButton(
+                        onClick = onToggleSelectionMode,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Checklist,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("多选", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BatchActionBottomBar(
+    enabled: Boolean,
+    onEditClick: () -> Unit,
+    onAddToPlaylistClick: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 4.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilledTonalButton(
+                onClick = onAddToPlaylistClick,
+                enabled = enabled,
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("添加到歌单", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
+
+            Button(
+                onClick = onEditClick,
+                enabled = enabled,
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.Label, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("分类 / 语言", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
+        }
+    }
+}

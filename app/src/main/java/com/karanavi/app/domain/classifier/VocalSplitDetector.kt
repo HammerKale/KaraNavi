@@ -1,6 +1,6 @@
 package com.karanavi.app.domain.classifier
 
-import com.karanavi.app.data.api.model.VideoPageItem
+import com.karanavi.app.domain.model.VideoPageInfo
 
 data class ParsedSongResult(
     val partTitle: String,
@@ -30,7 +30,7 @@ object VocalSplitDetector {
 
     fun parsePages(
         videoTitle: String,
-        pages: List<VideoPageItem>
+        pages: List<VideoPageInfo>
     ): List<ParsedSongResult> {
         if (pages.isEmpty()) {
             return listOf(

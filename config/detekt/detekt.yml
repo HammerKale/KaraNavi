@@ -1,0 +1,75 @@
+# 轻量 Detekt 基线配置（不阻塞现有老代码，配合 ignoreFailures = true 输出架构与复杂度告警）
+complexity:
+  active: true
+  LargeClass:
+    active: true
+    allowedLines: 600
+  LongMethod:
+    active: true
+    allowedLines: 120
+  LongParameterList:
+    active: true
+    allowedFunctionParameters: 10
+    allowedConstructorParameters: 8
+    ignoreDefaultParameters: true
+    ignoreAnnotated: ['Composable']
+  TooManyFunctions:
+    active: true
+    allowedFunctionsPerFile: 25
+    allowedFunctionsPerClass: 25
+    allowedFunctionsPerInterface: 15
+    allowedFunctionsPerObject: 20
+    ignorePrivate: true
+    ignoreAnnotatedFunctions: ['Preview']
+  CyclomaticComplexMethod:
+    active: true
+    allowedComplexity: 20
+  NestedBlockDepth:
+    active: true
+    allowedDepth: 5
+
+style:
+  active: true
+  MaxLineLength:
+    active: false
+  MagicNumber:
+    active: false
+  WildcardImport:
+    active: true
+    excludeImports: ['java.util.*']
+  ReturnCount:
+    active: false
+  ThrowsCount:
+    active: false
+
+naming:
+  active: true
+  FunctionNaming:
+    active: true
+    ignoreAnnotated: ['Composable', 'Preview']
+  TopLevelPropertyNaming:
+    active: false
+  VariableNaming:
+    active: false
+  MatchingDeclarationName:
+    active: false
+
+potential-bugs:
+  active: true
+  UnsafeCallOnNullableType:
+    active: false
+
+exceptions:
+  active: true
+  TooGenericExceptionCaught:
+    active: false
+  SwallowedException:
+    active: false
+
+performance:
+  active: true
+  SpreadOperator:
+    active: false
+
+coroutines:
+  active: true

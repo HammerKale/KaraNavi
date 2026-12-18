@@ -5,6 +5,7 @@ plugins {
   alias(libs.plugins.compose.compiler)
   alias(libs.plugins.kotlin.serialization)
   alias(libs.plugins.ksp)
+  alias(libs.plugins.detekt)
 }
 
 val keystoreProps = Properties().apply {
@@ -35,8 +36,8 @@ android {
     applicationId = "com.karanavi.app"
     minSdk = 24
     targetSdk = 35
-    versionCode = 1
-    versionName = "1.0.0"
+    versionCode = 2
+    versionName = "1.0.1"
   }
 
   signingConfigs {
@@ -51,6 +52,9 @@ android {
   }
 
   buildTypes {
+    debug {
+      applicationIdSuffix = ".debug"
+    }
     release {
       isMinifyEnabled = true
       isShrinkResources = true
@@ -58,6 +62,12 @@ android {
       if (hasReleaseSigning) {
         signingConfig = signingConfigs.getByName("release")
       }
+    }
+    create("devRelease") {
+      initWith(getByName("release"))
+      applicationIdSuffix = ".debug"
+      signingConfig = signingConfigs.getByName("debug")
+      matchingFallbacks += listOf("release")
     }
   }
   compileOptions {
@@ -97,6 +107,15 @@ ksp {
 
 kotlin {
   jvmToolchain(17)
+}
+
+detekt {
+  buildUponDefaultConfig = true
+  allRules = false
+  ignoreFailures = true
+  config.setFrom(rootProject.file("config/detekt/detekt.yml"))
+  baseline.set(rootProject.file("config/detekt/baseline.xml"))
+  source.setFrom(files("src/main/java"))
 }
 
 dependencies {

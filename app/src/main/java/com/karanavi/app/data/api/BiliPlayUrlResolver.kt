@@ -6,6 +6,7 @@ import com.karanavi.app.data.api.model.PlayDurlItem
 import com.karanavi.app.data.api.model.PlayUrlData
 import com.karanavi.app.data.api.model.QrCodeGenerateData
 import com.karanavi.app.data.api.model.QrCodePollData
+import com.karanavi.app.domain.model.QrPollOutcome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -44,24 +45,12 @@ data class BiliAccountInfo(
     }
 }
 
-sealed interface QrPollOutcome {
-    data object WaitingScan : QrPollOutcome
-    data object WaitingConfirm : QrPollOutcome
-    data object Expired : QrPollOutcome
-    data class Success(val cookieHeader: String, val refreshToken: String) : QrPollOutcome
-    data class Failed(val message: String) : QrPollOutcome
-}
-
-object BiliPassportClient {
-    private const val USER_AGENT =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-
-    private val json get() = ApiClient.sharedJson
-    private val cookiePrefixRegex = Regex("(?i)^cookie\\s*:\\s*")
-    private val preferredCookieKeys = setOf("SESSDATA", "bili_jct", "DedeUserID", "DedeUserID__ckMd5", "sid")
-
+class BiliPassportClient(
+    baseOkHttpClient: OkHttpClient = ApiClient.baseOkHttpClient,
+    private val json: kotlinx.serialization.json.Json = ApiClient.sharedJson
+) {
     private val passportHttpClient: OkHttpClient by lazy {
-        ApiClient.baseOkHttpClient.newBuilder()
+        baseOkHttpClient.newBuilder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .build()
@@ -148,7 +137,13 @@ object BiliPassportClient {
         }
     }
 
-    fun normalizeCookieInput(raw: String): String {
+    companion object {
+        private const val USER_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        private val cookiePrefixRegex = Regex("(?i)^cookie\\s*:\\s*")
+        private val preferredCookieKeys = setOf("SESSDATA", "bili_jct", "DedeUserID", "DedeUserID__ckMd5", "sid")
+
+        fun normalizeCookieInput(raw: String): String {
         val trimmed = raw.trim()
             .replaceFirst(cookiePrefixRegex, "")
             .replace("\r", "")
@@ -211,137 +206,37 @@ object BiliPassportClient {
 
         return cookieMap.entries.joinToString("; ") { "${it.key}=${it.value}" }
     }
+    }
 }
 
-object BiliPlayUrlResolver {
-    private const val CACHE_TTL_MS = 30 * 60 * 1000L
-    private const val TV_APP_KEY = "dfca71928277209b"
-    private const val TV_APP_SEC = "b5475a8825547a4fc26c7d518eaaa02e"
-    const val DEFAULT_TV_MIRROR_HOST = "upos-sz-mirrorali.bilivideo.com"
-    private const val PROXY_TF_HOST = "proxy-tf-all-ws.bilivideo.com"
-
-    private const val BV_XOR_CODE = 23442827791579L
-    private const val BV_MASK_CODE = 2251799813685247L
-    private const val BV_BASE = 58L
-    private const val BV_ALPHABET = "FcwAPNKTMug3GV5Lj7EJnHpWsx4tb8haYeviqBz6rkCy12mUSDQX9RdoZf"
-    private val bvInv = BV_ALPHABET.withIndex().associate { (i, c) -> c to i }
-
-    private val mirrorRegex = Regex(
-        """^https?://(?:upos-\w+-(?!302)\w+|(?:upos|proxy)-tf-[^/]+)\.(?:bilivideo|akamaized)\.(?:com|net)/upgcxcode"""
-    )
-    private val mCdnTfRegex = Regex(
-        """^https?://(?:(?:\d{1,3}\.){3}\d{1,3}|[^/]+\.mcdn\.bilivideo\.(?:com|cn|net))(?::\d{1,5})?/v\d/resource"""
-    )
-
+class BiliPlayUrlResolver(
+    private val sessionStore: BiliSessionStore = BiliSessionStore()
+) {
     @Volatile
     private var cachedMixinKey: Pair<Long, String>? = null
     private val mixinKeyMutex = Mutex()
     private val buvidMutex = Mutex()
-    private val hexChars = "0123456789abcdef".toCharArray()
 
     fun invalidateWbiCache() {
         cachedMixinKey = null
     }
 
     suspend fun ensureBuvid3(api: BilibiliApi): String {
-        val existingCookieBuvid = BiliPassportClient.extractCookieValue(ApiClient.cookieHeader, "buvid3")
+        val existingCookieBuvid = BiliPassportClient.extractCookieValue(sessionStore.cookieHeader, "buvid3")
         if (!existingCookieBuvid.isNullOrBlank()) {
-            ApiClient.buvid3Header = existingCookieBuvid
+            sessionStore.updateBuvid3(existingCookieBuvid)
             return existingCookieBuvid
         }
-        val cached = ApiClient.buvid3Header
+        val cached = sessionStore.buvid3Header
         if (cached.isNotBlank()) return cached
         return buvidMutex.withLock {
-            val rechecked = ApiClient.buvid3Header
+            val rechecked = sessionStore.buvid3Header
             if (rechecked.isNotBlank()) return@withLock rechecked
             val fetched = runCatching { api.getBuvidSpi().data?.b3?.trim().orEmpty() }.getOrDefault("")
             if (fetched.isNotBlank()) {
-                ApiClient.buvid3Header = fetched
+                sessionStore.updateBuvid3(fetched)
             }
             fetched
-        }
-    }
-
-    /**
-     * 移植 PiliNara `IdUtils.bv2av`：将 12 位 BV 号解码为 av/aid。
-     */
-    fun bv2av(bvid: String): Long? {
-        val trimmed = bvid.trim()
-        if (trimmed.length != 12 || !trimmed.startsWith("BV1")) return null
-        val arr = trimmed.substring(3).toCharArray()
-        val t0 = arr[0]; arr[0] = arr[6]; arr[6] = t0
-        val t1 = arr[1]; arr[1] = arr[4]; arr[4] = t1
-        var tmp = 0L
-        for (c in arr) {
-            val idx = bvInv[c] ?: return null
-            tmp = tmp * BV_BASE + idx
-        }
-        return (tmp and BV_MASK_CODE) xor BV_XOR_CODE
-    }
-
-    /**
-     * 移植 PiliNara `AppSign.appSign`：为 `/x/tv/playurl` 生成 appkey + ts + md5(sign) 参数。
-     */
-    fun appSign(
-        params: Map<String, String>,
-        appKey: String = TV_APP_KEY,
-        appSec: String = TV_APP_SEC,
-        tsSeconds: Long = System.currentTimeMillis() / 1000L
-    ): Map<String, String> {
-        val sorted = TreeMap<String, String>(params)
-        sorted["appkey"] = appKey
-        sorted["ts"] = tsSeconds.toString()
-        val query = sorted.entries.joinToString("&") { (k, v) ->
-            "${encodePercent(k)}=${encodePercent(v)}"
-        }
-        val sign = md5Hex(query + appSec)
-        return LinkedHashMap(sorted).apply {
-            put("sign", sign)
-        }
-    }
-
-    /**
-     * 移植 PiliNara `VideoUtils.getCdnUrl`：将 bcache 裸 IP / mcdn 的 `/upgcxcode/` 链接统一替换为稳定的阿里 CDN 镜像域名。
-     */
-    fun getPiliNaraCdnUrl(
-        urls: List<String>,
-        defaultMirrorHost: String = DEFAULT_TV_MIRROR_HOST
-    ): String {
-        val cleanUrls = urls.map { it.trim() }.filter { it.isNotEmpty() }
-        if (cleanUrls.isEmpty()) return ""
-
-        var mcdnTf: String? = null
-        var mcdnUpgcxcode: String? = null
-        var last = cleanUrls.first()
-
-        for (url in cleanUrls) {
-            last = url
-            if (mirrorRegex.containsMatchIn(url)) {
-                val query = runCatching { URI.create(url).rawQuery }.getOrNull().orEmpty()
-                val isMcdnOs = query.split('&').any { it == "os=mcdn" }
-                if (isMcdnOs) {
-                    mcdnUpgcxcode = url
-                } else {
-                    return replaceUrlHost(url, defaultMirrorHost)
-                }
-            }
-            if (mCdnTfRegex.containsMatchIn(url)) {
-                mcdnTf = url
-                continue
-            }
-            if (url.contains("/upgcxcode/")) {
-                mcdnUpgcxcode = url
-                continue
-            }
-        }
-
-        if (mcdnUpgcxcode != null) {
-            return replaceUrlHost(mcdnUpgcxcode, defaultMirrorHost)
-        }
-        return if (mcdnTf != null) {
-            "https://$PROXY_TF_HOST?url=${encodePercent(mcdnTf)}"
-        } else {
-            last
         }
     }
 
@@ -452,6 +347,171 @@ object BiliPlayUrlResolver {
         return if (resp.code == 0) resp.data else null
     }
 
+    private suspend fun fetchWbiPlayData(
+        api: BilibiliApi,
+        bvid: String,
+        cid: Long,
+        platform: String = "html5",
+        qn: Int = 80,
+        allowRetryOn403: Boolean = true
+    ): PlayUrlData? {
+        val mixinKey = getOrFetchMixinKey(api) ?: return null
+        val params = mutableMapOf(
+            "bvid" to bvid,
+            "cid" to cid.toString(),
+            "qn" to qn.toString(),
+            "fnval" to "1",
+            "fnver" to "0",
+            "fourk" to if (qn >= 80) "1" else "0",
+            "platform" to platform
+        )
+        if (platform == "html5") {
+            params["type"] = "mp4"
+            if (qn >= 64) {
+                params["high_quality"] = "1"
+            }
+        }
+        val signed = WbiSignature.signParams(params, mixinKey)
+        val resp = runCatching { api.getWbiPlayUrl(signed) }.getOrNull() ?: return null
+        if (resp.code == -403) {
+            cachedMixinKey = null
+            if (allowRetryOn403) {
+                return fetchWbiPlayData(api, bvid, cid, platform, qn, allowRetryOn403 = false)
+            }
+        }
+        return if (resp.code == 0) resp.data else null
+    }
+
+    suspend fun getOrFetchMixinKey(api: BilibiliApi): String? {
+        val now = System.currentTimeMillis()
+        val cached = cachedMixinKey
+        if (cached != null && now - cached.first < CACHE_TTL_MS && cached.second.isNotBlank()) {
+            return cached.second
+        }
+        return mixinKeyMutex.withLock {
+            val freshNow = System.currentTimeMillis()
+            val rechecked = cachedMixinKey
+            if (rechecked != null && freshNow - rechecked.first < CACHE_TTL_MS && rechecked.second.isNotBlank()) {
+                return@withLock rechecked.second
+            }
+            val nav = runCatching { api.getNavInfo() }.getOrNull()?.data?.wbiImg ?: return@withLock null
+            if (nav.imgUrl.isBlank() || nav.subUrl.isBlank()) return@withLock null
+            val (imgKey, subKey) = WbiSignature.extractKeys(nav.imgUrl, nav.subUrl)
+            val mixin = WbiSignature.getMixinKey(imgKey + subKey)
+            if (mixin.isNotBlank()) {
+                cachedMixinKey = freshNow to mixin
+            }
+            mixin.ifBlank { null }
+        }
+    }
+
+    private fun extractDurlPrimary(data: PlayUrlData?) =
+        data?.durl?.firstOrNull { it.url.isNotBlank() }
+
+    companion object {
+        private const val CACHE_TTL_MS = 30 * 60 * 1000L
+        private const val TV_APP_KEY = "dfca71928277209b"
+        private const val TV_APP_SEC = "b5475a8825547a4fc26c7d518eaaa02e"
+        const val DEFAULT_TV_MIRROR_HOST = "upos-sz-mirrorali.bilivideo.com"
+        private const val PROXY_TF_HOST = "proxy-tf-all-ws.bilivideo.com"
+
+        private const val BV_XOR_CODE = 23442827791579L
+        private const val BV_MASK_CODE = 2251799813685247L
+        private const val BV_BASE = 58L
+        private const val BV_ALPHABET = "FcwAPNKTMug3GV5Lj7EJnHpWsx4tb8haYeviqBz6rkCy12mUSDQX9RdoZf"
+        private val bvInv = BV_ALPHABET.withIndex().associate { (i, c) -> c to i }
+
+        private val mirrorRegex = Regex(
+            """^https?://(?:upos-\w+-(?!302)\w+|(?:upos|proxy)-tf-[^/]+)\.(?:bilivideo|akamaized)\.(?:com|net)/upgcxcode"""
+        )
+        private val mCdnTfRegex = Regex(
+            """^https?://(?:(?:\d{1,3}\.){3}\d{1,3}|[^/]+\.mcdn\.bilivideo\.(?:com|cn|net))(?::\d{1,5})?/v\d/resource"""
+        )
+        private val hexChars = "0123456789abcdef".toCharArray()
+
+    /**
+     * 移植 PiliNara `IdUtils.bv2av`：将 12 位 BV 号解码为 av/aid。
+     */
+    fun bv2av(bvid: String): Long? {
+        val trimmed = bvid.trim()
+        if (trimmed.length != 12 || !trimmed.startsWith("BV1")) return null
+        val arr = trimmed.substring(3).toCharArray()
+        val t0 = arr[0]; arr[0] = arr[6]; arr[6] = t0
+        val t1 = arr[1]; arr[1] = arr[4]; arr[4] = t1
+        var tmp = 0L
+        for (c in arr) {
+            val idx = bvInv[c] ?: return null
+            tmp = tmp * BV_BASE + idx
+        }
+        return (tmp and BV_MASK_CODE) xor BV_XOR_CODE
+    }
+
+    /**
+     * 移植 PiliNara `AppSign.appSign`：为 `/x/tv/playurl` 生成 appkey + ts + md5(sign) 参数。
+     */
+    fun appSign(
+        params: Map<String, String>,
+        appKey: String = TV_APP_KEY,
+        appSec: String = TV_APP_SEC,
+        tsSeconds: Long = System.currentTimeMillis() / 1000L
+    ): Map<String, String> {
+        val sorted = TreeMap<String, String>(params)
+        sorted["appkey"] = appKey
+        sorted["ts"] = tsSeconds.toString()
+        val query = sorted.entries.joinToString("&") { (k, v) ->
+            "${encodePercent(k)}=${encodePercent(v)}"
+        }
+        val sign = md5Hex(query + appSec)
+        return LinkedHashMap(sorted).apply {
+            put("sign", sign)
+        }
+    }
+
+    /**
+     * 移植 PiliNara `VideoUtils.getCdnUrl`：将 bcache 裸 IP / mcdn 的 `/upgcxcode/` 链接统一替换为稳定的阿里 CDN 镜像域名。
+     */
+    fun getPiliNaraCdnUrl(
+        urls: List<String>,
+        defaultMirrorHost: String = DEFAULT_TV_MIRROR_HOST
+    ): String {
+        val cleanUrls = urls.map { it.trim() }.filter { it.isNotEmpty() }
+        if (cleanUrls.isEmpty()) return ""
+
+        var mcdnTf: String? = null
+        var mcdnUpgcxcode: String? = null
+        var last = cleanUrls.first()
+
+        for (url in cleanUrls) {
+            last = url
+            if (mirrorRegex.containsMatchIn(url)) {
+                val query = runCatching { URI.create(url).rawQuery }.getOrNull().orEmpty()
+                val isMcdnOs = query.split('&').any { it == "os=mcdn" }
+                if (isMcdnOs) {
+                    mcdnUpgcxcode = url
+                } else {
+                    return replaceUrlHost(url, defaultMirrorHost)
+                }
+            }
+            if (mCdnTfRegex.containsMatchIn(url)) {
+                mcdnTf = url
+                continue
+            }
+            if (url.contains("/upgcxcode/")) {
+                mcdnUpgcxcode = url
+                continue
+            }
+        }
+
+        if (mcdnUpgcxcode != null) {
+            return replaceUrlHost(mcdnUpgcxcode, defaultMirrorHost)
+        }
+        return if (mcdnTf != null) {
+            "https://$PROXY_TF_HOST?url=${encodePercent(mcdnTf)}"
+        } else {
+            last
+        }
+    }
+
     private fun replaceUrlHost(rawUrl: String, newHost: String): String {
         val schemeEnd = rawUrl.indexOf("://")
         if (schemeEnd < 0) return rawUrl
@@ -518,65 +578,5 @@ object BiliPlayUrlResolver {
             trimmed
         }
     }
-
-    private suspend fun fetchWbiPlayData(
-        api: BilibiliApi,
-        bvid: String,
-        cid: Long,
-        platform: String = "html5",
-        qn: Int = 80,
-        allowRetryOn403: Boolean = true
-    ): PlayUrlData? {
-        val mixinKey = getOrFetchMixinKey(api) ?: return null
-        val params = mutableMapOf(
-            "bvid" to bvid,
-            "cid" to cid.toString(),
-            "qn" to qn.toString(),
-            "fnval" to "1",
-            "fnver" to "0",
-            "fourk" to if (qn >= 80) "1" else "0",
-            "platform" to platform
-        )
-        if (platform == "html5") {
-            params["type"] = "mp4"
-            if (qn >= 64) {
-                params["high_quality"] = "1"
-            }
-        }
-        val signed = WbiSignature.signParams(params, mixinKey)
-        val resp = runCatching { api.getWbiPlayUrl(signed) }.getOrNull() ?: return null
-        if (resp.code == -403) {
-            cachedMixinKey = null
-            if (allowRetryOn403) {
-                return fetchWbiPlayData(api, bvid, cid, platform, qn, allowRetryOn403 = false)
-            }
-        }
-        return if (resp.code == 0) resp.data else null
     }
-
-    suspend fun getOrFetchMixinKey(api: BilibiliApi): String? {
-        val now = System.currentTimeMillis()
-        val cached = cachedMixinKey
-        if (cached != null && now - cached.first < CACHE_TTL_MS && cached.second.isNotBlank()) {
-            return cached.second
-        }
-        return mixinKeyMutex.withLock {
-            val freshNow = System.currentTimeMillis()
-            val rechecked = cachedMixinKey
-            if (rechecked != null && freshNow - rechecked.first < CACHE_TTL_MS && rechecked.second.isNotBlank()) {
-                return@withLock rechecked.second
-            }
-            val nav = runCatching { api.getNavInfo() }.getOrNull()?.data?.wbiImg ?: return@withLock null
-            if (nav.imgUrl.isBlank() || nav.subUrl.isBlank()) return@withLock null
-            val (imgKey, subKey) = WbiSignature.extractKeys(nav.imgUrl, nav.subUrl)
-            val mixin = WbiSignature.getMixinKey(imgKey + subKey)
-            if (mixin.isNotBlank()) {
-                cachedMixinKey = freshNow to mixin
-            }
-            mixin.ifBlank { null }
-        }
-    }
-
-    private fun extractDurlPrimary(data: PlayUrlData?) =
-        data?.durl?.firstOrNull { it.url.isNotBlank() }
 }

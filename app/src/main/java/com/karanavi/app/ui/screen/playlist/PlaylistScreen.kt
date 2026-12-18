@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import com.karanavi.app.data.db.dao.CategoryWithCount
 import com.karanavi.app.data.db.dao.PlaylistWithCount
 import com.karanavi.app.data.db.model.SongItem
+import com.karanavi.app.ui.common.LocalTabChromeController
 import com.karanavi.app.ui.components.AddToPlaylistSheet
 import com.karanavi.app.ui.components.DeleteSongConfirmDialog
 import com.karanavi.app.ui.components.EmptyStateView
@@ -72,6 +73,7 @@ import com.karanavi.app.ui.components.SongListContent
 import com.karanavi.app.ui.components.SubScreenTopBar
 import com.karanavi.app.ui.util.AppTransitions
 import com.karanavi.app.ui.util.BiliPlayerLauncher
+import com.karanavi.app.ui.util.LocalSongPlaybackLauncher
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,9 +85,16 @@ fun PlaylistScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val playbackLauncher = LocalSongPlaybackLauncher.current
+    val tabChrome = LocalTabChromeController.current
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val selectedPlaylist by viewModel.selectedPlaylist.collectAsStateWithLifecycle()
     val playlistSongs by viewModel.playlistSongs.collectAsStateWithLifecycle()
+
+    LaunchedEffect(tabChrome, selectedPlaylist?.id) {
+        val activeState = if (selectedPlaylist != null) detailListState else listState
+        tabChrome?.reportActiveListState(activeState, resetBottomBar = true)
+    }
 
     var showCreateDialog by remember { mutableStateOf(false) }
     var renamingPlaylist by remember { mutableStateOf<PlaylistWithCount?>(null) }
@@ -194,7 +203,8 @@ fun PlaylistScreen(
                         songs = activeSongs,
                         onPlaySong = { song, pageNum ->
                             viewModel.recordPlay(song.id)
-                            BiliPlayerLauncher.openSong(context, song, pageNum)
+                            playbackLauncher?.openSong(context, song, pageNum)
+                                ?: BiliPlayerLauncher.openInBilibiliClient(context, song, pageNum)
                         },
                         onStarClick = viewModel::toggleStarred,
                         onEditClick = { editingSong = it },

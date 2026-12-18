@@ -2,21 +2,30 @@ package com.karanavi.app.ui.screen.category
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.karanavi.app.data.api.model.FavFolderInfo
 import com.karanavi.app.data.db.dao.CategoryWithCount
 import com.karanavi.app.data.db.dao.FolderWithStats
 import com.karanavi.app.data.db.dao.PlaylistWithCount
 import com.karanavi.app.data.db.entity.SongCategoryJoin
 import com.karanavi.app.data.db.model.SongItem
 import com.karanavi.app.data.repository.AiConfig
-import com.karanavi.app.data.repository.FavoriteRepository
-import com.karanavi.app.data.repository.UserPreferencesRepository
-import com.karanavi.app.domain.dedup.AllFoldersAggregator
-import com.karanavi.app.domain.dedup.MergedFolderCategoryData
+import com.karanavi.app.data.repository.AllFoldersAggregator
+import com.karanavi.app.data.repository.AppPreferencesStore
+import com.karanavi.app.data.repository.BiliAuthRepository
+import com.karanavi.app.data.repository.CategoryRepository
+import com.karanavi.app.data.repository.FolderRepository
+import com.karanavi.app.data.repository.MergedFolderCategoryData
+import com.karanavi.app.data.repository.PlayHistoryRepository
+import com.karanavi.app.data.repository.PlaylistRepository
+import com.karanavi.app.data.repository.SongRepository
+import com.karanavi.app.domain.sync.RemoteFolderInfo
 import com.karanavi.app.ui.common.AccountFoldersUiState
+import com.karanavi.app.ui.common.CategorizedOverview
+import com.karanavi.app.ui.common.CategoryDisplayEntry
 import com.karanavi.app.ui.common.FolderActionDelegate
 import com.karanavi.app.ui.common.FolderPreviewUiState
-import com.karanavi.app.ui.screen.home.SyncRequestParams
+import com.karanavi.app.ui.common.SongActionDelegate
+import com.karanavi.app.ui.common.SyncScheduler
+import com.karanavi.app.ui.common.buildCategoryOverview
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,18 +51,32 @@ private data class AllFoldersCategoryBundle(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CategoryViewModel(
-    private val repository: FavoriteRepository,
-    private val preferencesRepository: UserPreferencesRepository
+    private val folderRepository: FolderRepository,
+    private val songRepository: SongRepository,
+    private val categoryRepository: CategoryRepository,
+    private val playlistRepository: PlaylistRepository,
+    private val playHistoryRepository: PlayHistoryRepository,
+    private val preferencesStore: AppPreferencesStore,
+    private val authRepository: BiliAuthRepository,
+    private val syncScheduler: SyncScheduler
 ) : ViewModel() {
 
-    val folderDelegate = FolderActionDelegate(repository, preferencesRepository, viewModelScope)
+    val folderDelegate = FolderActionDelegate(folderRepository, preferencesStore, authRepository, viewModelScope)
+    private val songActionDelegate = SongActionDelegate(
+        songRepository = songRepository,
+        categoryRepository = categoryRepository,
+        playlistRepository = playlistRepository,
+        playHistoryRepository = playHistoryRepository,
+        scope = viewModelScope,
+        folderRepository = folderRepository
+    )
     val folders: StateFlow<List<FolderWithStats>> = folderDelegate.folders
     val activeFolderId: StateFlow<Long> = folderDelegate.activeFolderId
     val isAllFoldersMode: StateFlow<Boolean> = folderDelegate.isAllFoldersMode
     val folderPreviewState: StateFlow<FolderPreviewUiState> = folderDelegate.previewState
     val accountFoldersState: StateFlow<AccountFoldersUiState> = folderDelegate.accountFoldersState
     val isBiliLoggedIn: StateFlow<Boolean> = folderDelegate.isBiliLoggedIn
-    val aiConfig: StateFlow<AiConfig> = preferencesRepository.aiConfig
+    val aiConfig: StateFlow<AiConfig> = preferencesStore.aiConfig
 
     private val _selectedCategory = MutableStateFlow<CategoryWithCount?>(null)
     val selectedCategory = _selectedCategory.asStateFlow()
@@ -71,9 +94,9 @@ class CategoryViewModel(
     val expandedCategoryIds = _expandedCategoryIds.asStateFlow()
 
     private val allFoldersBundleFlow: SharedFlow<AllFoldersCategoryBundle> = combine(
-        repository.getAllDedupedSongs(),
-        repository.getAllCategoriesFlow(),
-        repository.getAllSongCategoryJoinsFlow()
+        songRepository.getAllDedupedSongs(),
+        categoryRepository.getAllCategoriesFlow(),
+        categoryRepository.getAllSongCategoryJoinsFlow()
     ) { dedupedSongs, allCategories, allJoins ->
         AllFoldersCategoryBundle(
             dedupedSongs = dedupedSongs,
@@ -87,10 +110,10 @@ class CategoryViewModel(
     val categoriesWithCount: StateFlow<List<CategoryWithCount>> =
         folderDelegate.effectiveFolderIdFlow
             .flatMapLatest { folderId ->
-                if (folderId == UserPreferencesRepository.ALL_FOLDERS_ID) {
+                if (folderId == AppPreferencesStore.ALL_FOLDERS_ID) {
                     allFoldersBundleFlow.map { it.merged.categoriesWithCount }
                 } else {
-                    repository.getCategoriesWithCountForFolder(folderId)
+                    categoryRepository.getCategoriesWithCountForFolder(folderId)
                 }
             }
             .distinctUntilChanged()
@@ -99,10 +122,10 @@ class CategoryViewModel(
     val uncategorizedSongs: StateFlow<List<SongItem>> =
         folderDelegate.effectiveFolderIdFlow
             .flatMapLatest { folderId ->
-                if (folderId == UserPreferencesRepository.ALL_FOLDERS_ID) {
+                if (folderId == AppPreferencesStore.ALL_FOLDERS_ID) {
                     allFoldersBundleFlow.map { it.merged.uncategorizedSongs }
                 } else {
-                    repository.getUncategorizedSongsForFolder(folderId)
+                    songRepository.getUncategorizedSongsForFolder(folderId)
                 }
             }
             .distinctUntilChanged()
@@ -122,7 +145,7 @@ class CategoryViewModel(
         )
 
     val allPlaylists: StateFlow<List<PlaylistWithCount>> =
-        repository.getAllPlaylistsWithCount()
+        playlistRepository.getAllPlaylistsWithCount()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val selectedCategorySongs: StateFlow<List<SongItem>> = combine(
@@ -138,7 +161,7 @@ class CategoryViewModel(
         .flatMapLatest { (folderId, descendantIds) ->
             if (descendantIds.isEmpty()) {
                 flowOf(emptyList())
-            } else if (folderId == UserPreferencesRepository.ALL_FOLDERS_ID) {
+            } else if (folderId == AppPreferencesStore.ALL_FOLDERS_ID) {
                 allFoldersBundleFlow.map { bundle ->
                     AllFoldersAggregator.filterSongsForCanonicalCategoryIds(
                         canonicalCategoryIds = descendantIds,
@@ -147,7 +170,7 @@ class CategoryViewModel(
                     )
                 }.flowOn(Dispatchers.Default)
             } else {
-                repository.getSongsByCategoryIds(descendantIds)
+                songRepository.getSongsByCategoryIds(descendantIds)
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -168,15 +191,15 @@ class CategoryViewModel(
         if (folderId > 0L) {
             if (reconciledFolderIds.add(folderId)) {
                 viewModelScope.launch {
-                    repository.reconcileGundamHierarchy(folderId)
+                    categoryRepository.reconcileGundamHierarchy(folderId)
                 }
             }
-        } else if (folderId == UserPreferencesRepository.ALL_FOLDERS_ID) {
+        } else if (folderId == AppPreferencesStore.ALL_FOLDERS_ID) {
             if (reconciledFolderIds.add(folderId)) {
                 viewModelScope.launch {
-                    repository.getAllFoldersOnce().forEach { folder ->
+                    folderRepository.getAllFoldersOnce().forEach { folder ->
                         if (reconciledFolderIds.add(folder.mediaId)) {
-                            repository.reconcileGundamHierarchy(folder.mediaId)
+                            categoryRepository.reconcileGundamHierarchy(folder.mediaId)
                         }
                     }
                 }
@@ -191,15 +214,15 @@ class CategoryViewModel(
     fun deleteFolder(mediaId: Long, deletePlaylistsAndHistory: Boolean = false) =
         folderDelegate.deleteFolder(mediaId, deletePlaylistsAndHistory)
 
-    fun confirmAddFolder(info: FavFolderInfo, onAdded: (SyncRequestParams) -> Unit) {
+    fun confirmAddFolderAndSync(info: RemoteFolderInfo) {
         folderDelegate.confirmAddFolder(info) { addedId ->
-            onAdded(SyncRequestParams(mediaId = addedId, aiConfig = aiConfig.value))
+            syncScheduler.startSync(mediaId = addedId, aiConfig = aiConfig.value)
         }
     }
 
-    fun confirmAddFolders(infos: List<FavFolderInfo>, onAdded: (List<Long>, AiConfig) -> Unit) {
+    fun confirmAddFoldersAndSync(infos: List<RemoteFolderInfo>) {
         folderDelegate.confirmAddFolders(infos) { addedIds ->
-            onAdded(addedIds, aiConfig.value)
+            syncScheduler.startBatchSync(mediaIds = addedIds, aiConfig = aiConfig.value)
         }
     }
 
@@ -251,7 +274,7 @@ class CategoryViewModel(
         onDone: () -> Unit
     ) {
         viewModelScope.launch {
-            repository.mergeCategories(sourceIds, targetId, targetName)
+            categoryRepository.mergeCategories(sourceIds, targetId, targetName)
             onDone()
         }
     }
@@ -262,7 +285,7 @@ class CategoryViewModel(
         onDone: () -> Unit
     ) {
         viewModelScope.launch {
-            repository.renameIpCategory(categoryId, newName)
+            categoryRepository.renameIpCategory(categoryId, newName)
             val selected = _selectedCategory.value
             if (selected != null && selected.id == categoryId) {
                 _selectedCategory.value = selected.copy(name = newName.trim())
@@ -277,71 +300,41 @@ class CategoryViewModel(
         onDone: () -> Unit
     ) {
         viewModelScope.launch {
-            repository.renameArtistCategory(songIds, newArtistName)
+            songRepository.renameArtistCategory(songIds, newArtistName)
             onDone()
         }
     }
 
-    fun toggleStarred(song: SongItem) {
-        viewModelScope.launch {
-            repository.toggleStarred(song.id, song.isStarred)
-        }
-    }
+    fun toggleStarred(song: SongItem) = songActionDelegate.toggleStarred(song)
 
     fun canModifyRemoteFolderForSong(song: SongItem): Boolean {
         val folder = folders.value.firstOrNull { it.mediaId == song.mediaId } ?: return false
-        return preferencesRepository.canModifyRemoteFolder(folder.creatorMid)
+        return authRepository.canModifyRemoteFolder(folder.creatorMid)
     }
 
-    suspend fun hasOtherActivePartsInSameVideo(song: SongItem): Boolean {
-        if (song.mediaId <= 0L || song.bvid.isBlank()) return false
-        return repository.countRemainingActiveSongsForBvid(song.mediaId, song.bvid, listOf(song.id)) > 0
-    }
+    suspend fun hasOtherActivePartsInSameVideo(song: SongItem): Boolean =
+        songActionDelegate.hasOtherActivePartsInSameVideo(song)
 
     fun deleteSong(
         song: SongItem,
         removeFromRemote: Boolean = false,
         onDone: (String) -> Unit = {}
-    ) {
-        viewModelScope.launch {
-            val shouldCheckRemote = removeFromRemote && canModifyRemoteFolderForSong(song)
-            val (safeBvids, skippedMultiPart) = if (shouldCheckRemote) {
-                repository.partitionRemovableBvids(song.mediaId, listOf(song))
-            } else {
-                emptyList<String>() to 0
-            }
-            repository.deleteSong(song.id)
-            val remoteResult = if (shouldCheckRemote) {
-                repository.removeVideosFromRemoteFavorite(song.mediaId, safeBvids, skippedMultiPart)
-            } else null
-            val suffix = when {
-                remoteResult == null -> ""
-                remoteResult.authExpired -> "；移出Bilibili失败：登录已过期，请重新扫码"
-                remoteResult.failedCount > 0 -> "；移出Bilibili失败：${remoteResult.errorMessage ?: "请稍后重试"}"
-                remoteResult.succeededCount > 0 -> "，已同步移出Bilibili收藏夹"
-                remoteResult.skippedMultiPartCount > 0 -> "（该视频含其他分P，未移出Bilibili原收藏夹）"
-                else -> ""
-            }
-            onDone("已删除「${song.cleanSongName}」$suffix")
-        }
-    }
+    ) = songActionDelegate.deleteSongWithRemoteOption(
+        song = song,
+        removeFromRemote = removeFromRemote,
+        canModifyRemote = canModifyRemoteFolderForSong(song),
+        onDone = onDone
+    )
 
     fun createCategory(mediaId: Long, name: String, onCreated: (Long) -> Unit) {
         val targetId = mediaId.takeIf { it > 0L } ?: activeFolderId.value.takeIf { it > 0L } ?: return
-        viewModelScope.launch {
-            val id = repository.createIpCategory(targetId, name)
-            onCreated(id)
-        }
+        songActionDelegate.createCategory(targetId, name, onCreated)
     }
 
-    fun recordPlay(songId: Long) {
-        viewModelScope.launch {
-            repository.recordPlayHistory(songId)
-        }
-    }
+    fun recordPlay(songId: Long) = songActionDelegate.recordPlay(songId)
 
     suspend fun getCategoryIdsForSong(songId: Long): List<Long> =
-        repository.getCategoryIdsForSong(songId)
+        songActionDelegate.getCategoryIdsForSong(songId)
 
     fun updateSong(
         songId: Long,
@@ -349,28 +342,13 @@ class CategoryViewModel(
         artist: String?,
         language: String,
         categoryIds: List<Long>
-    ) {
-        viewModelScope.launch {
-            repository.updateSongDetails(songId, songName, artist, language, categoryIds)
-        }
-    }
+    ) = songActionDelegate.updateSong(songId, songName, artist, language, categoryIds)
 
-    fun addSongToPlaylist(playlistId: Long, songId: Long, onDone: () -> Unit = {}) {
-        viewModelScope.launch {
-            repository.addSongsToPlaylist(playlistId, listOf(songId))
-            onDone()
-        }
-    }
+    fun addSongToPlaylist(playlistId: Long, songId: Long, onDone: () -> Unit = {}) =
+        songActionDelegate.addSongToPlaylist(playlistId, songId, onDone)
 
-    fun createPlaylistAndAddSong(name: String, songId: Long, onDone: () -> Unit = {}) {
-        val trimmed = name.trim()
-        if (trimmed.isEmpty()) return
-        viewModelScope.launch {
-            val playlistId = repository.createPlaylist(trimmed)
-            repository.addSongsToPlaylist(playlistId, listOf(songId))
-            onDone()
-        }
-    }
+    fun createPlaylistAndAddSong(name: String, songId: Long, onDone: () -> Unit = {}) =
+        songActionDelegate.createPlaylistAndAddSong(name, songId, onDone)
 
     companion object {
         fun collectDescendantIds(

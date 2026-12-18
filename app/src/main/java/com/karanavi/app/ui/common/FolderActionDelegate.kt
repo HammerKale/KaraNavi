@@ -1,11 +1,12 @@
 package com.karanavi.app.ui.common
 
 import androidx.compose.runtime.Immutable
-import com.karanavi.app.data.api.model.FavFolderInfo
+import com.karanavi.app.domain.sync.RemoteFolderInfo
 import com.karanavi.app.data.db.dao.FolderWithStats
 import com.karanavi.app.data.repository.AccountFavFolder
-import com.karanavi.app.data.repository.FavoriteRepository
-import com.karanavi.app.data.repository.UserPreferencesRepository
+import com.karanavi.app.data.repository.AppPreferencesStore
+import com.karanavi.app.data.repository.BiliAuthRepository
+import com.karanavi.app.data.repository.FolderRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -22,7 +23,7 @@ import kotlinx.coroutines.launch
 @Immutable
 data class FolderPreviewUiState(
     val isLoading: Boolean = false,
-    val preview: FavFolderInfo? = null,
+    val preview: RemoteFolderInfo? = null,
     val error: String? = null
 )
 
@@ -39,23 +40,24 @@ data class AccountFoldersUiState(
  * 复用多收藏夹状态观察、预览校验、切换、新增与删除协调逻辑，避免多个 ViewModel 重复实现
  */
 class FolderActionDelegate(
-    private val repository: FavoriteRepository,
-    private val preferencesRepository: UserPreferencesRepository,
+    private val folderRepository: FolderRepository,
+    private val preferencesStore: AppPreferencesStore,
+    private val authRepository: BiliAuthRepository,
     private val scope: CoroutineScope
 ) {
     val folders: StateFlow<List<FolderWithStats>> =
-        repository.getAllFoldersWithStats()
+        folderRepository.getAllFoldersWithStats()
             .stateIn(scope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val activeFolderId: StateFlow<Long> = preferencesRepository.activeFolderId
+    val activeFolderId: StateFlow<Long> = preferencesStore.activeFolderId
 
     /**
      * 基于仅观察 favorite_folders 表的轻量 folderIds 流并共享 replay=1，
      * 避免歌曲/视频写库触发多路重复的 3 子查询统计 SQL。
      */
     val effectiveFolderIdFlow: SharedFlow<Long> = combine(
-        preferencesRepository.activeFolderId,
-        repository.getAllFolderIdsFlow()
+        preferencesStore.activeFolderId,
+        folderRepository.getAllFolderIdsFlow()
     ) { id, folderIds ->
         resolveEffectiveFolderIdFromIds(id, folderIds)
     }
@@ -63,44 +65,44 @@ class FolderActionDelegate(
         .shareIn(scope, SharingStarted.WhileSubscribed(5000), replay = 1)
 
     val isAllFoldersMode: StateFlow<Boolean> = combine(activeFolderId, folders) { id, list ->
-        id == UserPreferencesRepository.ALL_FOLDERS_ID && list.size >= 2
+        id == AppPreferencesStore.ALL_FOLDERS_ID && list.size >= 2
     }.stateIn(scope, SharingStarted.WhileSubscribed(5000), false)
 
     private val _previewState = MutableStateFlow(FolderPreviewUiState())
     val previewState: StateFlow<FolderPreviewUiState> = _previewState.asStateFlow()
 
-    val isBiliLoggedIn: StateFlow<Boolean> = preferencesRepository.biliCookie
+    val isBiliLoggedIn: StateFlow<Boolean> = authRepository.biliCookie
         .map { it.isNotBlank() }
-        .stateIn(scope, SharingStarted.WhileSubscribed(5000), preferencesRepository.biliCookie.value.isNotBlank())
+        .stateIn(scope, SharingStarted.WhileSubscribed(5000), authRepository.biliCookie.value.isNotBlank())
 
     private val _accountFoldersState = MutableStateFlow(AccountFoldersUiState())
     val accountFoldersState: StateFlow<AccountFoldersUiState> = _accountFoldersState.asStateFlow()
 
     fun startFolderReconciliation() {
         scope.launch {
-            val legacyId = preferencesRepository.consumeLegacyMediaIdIfNeeded()
+            val legacyId = preferencesStore.consumeLegacyMediaIdIfNeeded()
             if (legacyId != null) {
-                repository.ensureLegacyFolderIfNeeded(legacyId)
-                if (preferencesRepository.activeFolderId.value == UserPreferencesRepository.NO_FOLDER_ID) {
-                    preferencesRepository.setActiveFolderId(legacyId)
+                folderRepository.ensureLegacyFolderIfNeeded(legacyId)
+                if (preferencesStore.activeFolderId.value == AppPreferencesStore.NO_FOLDER_ID) {
+                    preferencesStore.setActiveFolderId(legacyId)
                 }
             }
 
-            repository.getAllFolderIdsFlow().collect { folderIds ->
-                val currentId = preferencesRepository.activeFolderId.value
+            folderRepository.getAllFolderIdsFlow().collect { folderIds ->
+                val currentId = preferencesStore.activeFolderId.value
                 val nextId = resolveEffectiveFolderIdFromIds(currentId, folderIds)
                 if (nextId != currentId) {
-                    preferencesRepository.setActiveFolderId(nextId)
+                    preferencesStore.setActiveFolderId(nextId)
                 }
             }
         }
     }
 
     fun selectFolder(folderId: Long) {
-        if (folderId == UserPreferencesRepository.ALL_FOLDERS_ID && folders.value.size < 2) {
+        if (folderId == AppPreferencesStore.ALL_FOLDERS_ID && folders.value.size < 2) {
             return
         }
-        preferencesRepository.setActiveFolderId(folderId)
+        preferencesStore.setActiveFolderId(folderId)
     }
 
     fun fetchPreview(input: String) {
@@ -111,7 +113,7 @@ class FolderActionDelegate(
         }
         scope.launch {
             _previewState.value = FolderPreviewUiState(isLoading = true)
-            val result = repository.previewFavoriteFolder(trimmed)
+            val result = folderRepository.previewFavoriteFolder(trimmed)
             result.fold(
                 onSuccess = { info ->
                     _previewState.value = FolderPreviewUiState(preview = info)
@@ -133,7 +135,7 @@ class FolderActionDelegate(
         if (!forceRefresh && (_accountFoldersState.value.isLoading || _accountFoldersState.value.hasLoaded)) {
             return
         }
-        if (preferencesRepository.biliCookie.value.isBlank()) {
+        if (authRepository.biliCookie.value.isBlank()) {
             _accountFoldersState.value = AccountFoldersUiState(
                 error = "请先在设置页登录Bilibili账号后再读取账号收藏夹"
             )
@@ -141,9 +143,9 @@ class FolderActionDelegate(
         }
         scope.launch {
             _accountFoldersState.value = _accountFoldersState.value.copy(isLoading = true, error = null)
-            val result = repository.fetchAccountFavoriteFolders(
-                knownMid = preferencesRepository.biliUserMid.value,
-                knownUserName = preferencesRepository.biliUserName.value
+            val result = folderRepository.fetchAccountFavoriteFolders(
+                knownMid = authRepository.biliUserMid.value,
+                knownUserName = authRepository.biliUserName.value
             )
             result.fold(
                 onSuccess = { data ->
@@ -169,21 +171,21 @@ class FolderActionDelegate(
         _accountFoldersState.value = AccountFoldersUiState()
     }
 
-    fun confirmAddFolder(info: FavFolderInfo, onAdded: (Long) -> Unit = {}) {
+    fun confirmAddFolder(info: RemoteFolderInfo, onAdded: (Long) -> Unit = {}) {
         scope.launch {
-            repository.upsertFolderFromInfo(info)
-            preferencesRepository.setActiveFolderId(info.id)
+            folderRepository.upsertFolderFromInfo(info)
+            preferencesStore.setActiveFolderId(info.id)
             _previewState.value = FolderPreviewUiState()
             onAdded(info.id)
         }
     }
 
-    fun confirmAddFolders(infos: List<FavFolderInfo>, onAdded: (List<Long>) -> Unit = {}) {
+    fun confirmAddFolders(infos: List<RemoteFolderInfo>, onAdded: (List<Long>) -> Unit = {}) {
         val valid = infos.filter { it.id > 0L }.distinctBy { it.id }
         if (valid.isEmpty()) return
         scope.launch {
-            valid.forEach { repository.upsertFolderFromInfo(it) }
-            preferencesRepository.setActiveFolderId(valid.first().id)
+            valid.forEach { folderRepository.upsertFolderFromInfo(it) }
+            preferencesStore.setActiveFolderId(valid.first().id)
             _previewState.value = FolderPreviewUiState()
             onAdded(valid.map { it.id })
         }
@@ -192,17 +194,17 @@ class FolderActionDelegate(
     fun deleteFolder(mediaId: Long, deletePlaylistsAndHistory: Boolean = false) {
         scope.launch {
             val remaining = folders.value.filter { it.mediaId != mediaId }
-            val currentId = preferencesRepository.activeFolderId.value
+            val currentId = preferencesStore.activeFolderId.value
             val nextId = when {
-                remaining.isEmpty() -> UserPreferencesRepository.NO_FOLDER_ID
+                remaining.isEmpty() -> AppPreferencesStore.NO_FOLDER_ID
                 currentId == mediaId -> remaining.first().mediaId
-                currentId == UserPreferencesRepository.ALL_FOLDERS_ID && remaining.size < 2 -> remaining.first().mediaId
+                currentId == AppPreferencesStore.ALL_FOLDERS_ID && remaining.size < 2 -> remaining.first().mediaId
                 else -> currentId
             }
-            repository.deleteFolder(mediaId, deletePlaylistsAndHistory = deletePlaylistsAndHistory)
-            preferencesRepository.setActiveFolderId(nextId)
+            folderRepository.deleteFolder(mediaId, deletePlaylistsAndHistory = deletePlaylistsAndHistory)
+            preferencesStore.setActiveFolderId(nextId)
             if (remaining.isEmpty()) {
-                preferencesRepository.setMediaInput("")
+                preferencesStore.setMediaInput("")
             }
         }
     }
@@ -212,9 +214,9 @@ class FolderActionDelegate(
             resolveEffectiveFolderIdFromIds(activeId, realFolders.map { it.mediaId })
 
         fun resolveEffectiveFolderIdFromIds(activeId: Long, folderIds: List<Long>): Long = when {
-            folderIds.isEmpty() -> UserPreferencesRepository.NO_FOLDER_ID
-            activeId == UserPreferencesRepository.ALL_FOLDERS_ID ->
-                if (folderIds.size >= 2) UserPreferencesRepository.ALL_FOLDERS_ID else folderIds.first()
+            folderIds.isEmpty() -> AppPreferencesStore.NO_FOLDER_ID
+            activeId == AppPreferencesStore.ALL_FOLDERS_ID ->
+                if (folderIds.size >= 2) AppPreferencesStore.ALL_FOLDERS_ID else folderIds.first()
             activeId <= 0L || activeId !in folderIds -> folderIds.first()
             else -> activeId
         }

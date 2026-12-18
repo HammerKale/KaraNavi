@@ -1,0 +1,104 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:ArtistExtractor.kt:ArtistExtractor$rest.isNotBlank() &amp;&amp; !cvInsideBracketRegex.containsMatchIn(inner) &amp;&amp; (IpClassifier.matchesKnownIpSegment(inner) || bracketNoiseKeywordRegex.containsMatchIn(inner))</ID>
+    <ID>ComplexCondition:BiliImage.kt:widthPx &gt; 0 &amp;&amp; heightPx &gt; 0 &amp;&amp; httpsUrl.contains("hdslb.com", ignoreCase = true) &amp;&amp; !httpsUrl.contains("@")</ID>
+    <ID>ComplexCondition:DlnaCastManager.kt:DlnaCastManager$!loc.isNullOrBlank() &amp;&amp; (loc.startsWith("http://") || loc.startsWith("https://")) &amp;&amp; locationUrls.add(loc)</ID>
+    <ID>ComplexCondition:DlnaCastManager.kt:DlnaProtocolHelper.&lt;no name provided&gt;$topDevice != null &amp;&amp; topDevice.avControlUrl == null &amp;&amp; curControlUrl.isNotBlank() &amp;&amp; (curServiceType.contains("AVTransport", ignoreCase = true) || curServiceId.contains("AVTransport", ignoreCase = true))</ID>
+    <ID>ComplexCondition:FolderRepository.kt:FolderRepository$navResp.code != 0 || nav == null || !nav.isLogin || nav.mid &lt;= 0L</ID>
+    <ID>ComplexCondition:HomeScreen.kt:&lt;no name provided&gt;$!isSelectionMode &amp;&amp; maxH &gt; 0f &amp;&amp; headerOffsetPx &lt; 0f &amp;&amp; headerOffsetPx &gt; -maxH</ID>
+    <ID>ComplexCondition:IpClassifier.kt:IpClassifier$name.contains('/') || name.contains('／') || name.contains('|') || name.contains('｜')</ID>
+    <ID>ComplexCondition:MainScreen.kt:&lt;no name provided&gt;$(dy &lt; 0f &amp;&amp; scrollDeltaHolder.value &gt; 0f) || (dy &gt; 0f &amp;&amp; scrollDeltaHolder.value &lt; 0f)</ID>
+    <ID>ConstructorParameterNaming:BiliModels.kt:FavMediaItem$val fav_time: Long = 0</ID>
+    <ID>CyclomaticComplexMethod:AccountCastSettingsSection.kt:@Composable private fun BiliCastAndAccountSection</ID>
+    <ID>CyclomaticComplexMethod:AllFoldersAggregator.kt:AllFoldersAggregator$fun buildMergedCategoryData: MergedFolderCategoryData</ID>
+    <ID>CyclomaticComplexMethod:BiliPlayUrlResolver.kt:BiliPlayUrlResolver$suspend fun resolvePlayableStream: Result&lt;ResolvedVideoStream&gt;</ID>
+    <ID>CyclomaticComplexMethod:BiliSearchPreviewSheet.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun BiliSearchPreviewSheet</ID>
+    <ID>CyclomaticComplexMethod:CategoryDao.kt:CategoryDao$@Transaction suspend fun mergeCategories</ID>
+    <ID>CyclomaticComplexMethod:CategoryPickerSection.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun CategoryPickerSection</ID>
+    <ID>CyclomaticComplexMethod:CategoryRepository.kt:CategoryRepository$suspend fun reconcileGundamHierarchy</ID>
+    <ID>CyclomaticComplexMethod:CategoryScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun CategoryScreen</ID>
+    <ID>CyclomaticComplexMethod:DlnaCastManager.kt:DlnaCastManager$private fun castSongToDevice</ID>
+    <ID>CyclomaticComplexMethod:DuplicateGroupAssigner.kt:DuplicateGroupAssigner$fun computeGroupIds: List&lt;Int?&gt;</ID>
+    <ID>CyclomaticComplexMethod:FastScrollbar.kt:@Composable fun VerticalFastScrollbar</ID>
+    <ID>CyclomaticComplexMethod:FolderRepository.kt:FolderRepository$suspend fun fetchAccountFavoriteFolders: Result&lt;AccountFavFoldersResult&gt;</ID>
+    <ID>CyclomaticComplexMethod:FolderSwitcherBar.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun AddFolderPreviewDialog</ID>
+    <ID>CyclomaticComplexMethod:HomeScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun HomeScreen</ID>
+    <ID>CyclomaticComplexMethod:HomeViewModel.kt:HomeViewModel.Companion$private fun sortByCategoryRules: List&lt;SongItem&gt;</ID>
+    <ID>CyclomaticComplexMethod:IdolmasterCatalog.kt:IdolmasterCatalog.Companion$private fun buildCandidateStrings: List&lt;TitleCandidate&gt;</ID>
+    <ID>CyclomaticComplexMethod:LanguageClassifier.kt:LanguageClassifier$fun classify: String</ID>
+    <ID>CyclomaticComplexMethod:LibraryAiCleanManager.kt:LibraryAiCleanManager$suspend fun applyAiCleanedSongs: ManualAiImportResult</ID>
+    <ID>CyclomaticComplexMethod:LibraryAiCleanManager.kt:LibraryAiCleanManager$suspend fun prepareManualLlmPromptBatches: ManualLlmPromptSummary</ID>
+    <ID>CyclomaticComplexMethod:LibraryAiCleanManager.kt:LibraryAiCleanManager$suspend fun recleanLocalLibrary: Result&lt;LocalRecleanResult&gt;</ID>
+    <ID>CyclomaticComplexMethod:LibraryBackupManager.kt:LibraryBackupManager$suspend fun restoreBackupBundle: BackupRestoreSummary</ID>
+    <ID>CyclomaticComplexMethod:LibrarySyncOrchestrator.kt:LibrarySyncOrchestrator$internal suspend fun persistExportBundleInternal: ImportResult</ID>
+    <ID>CyclomaticComplexMethod:LibrarySyncOrchestrator.kt:LibrarySyncOrchestrator$private suspend fun syncSingleFolderInternal: Result&lt;Pair&lt;Int, String&gt;&gt;</ID>
+    <ID>CyclomaticComplexMethod:MainScreen.kt:@Composable private fun MainTabsShell</ID>
+    <ID>CyclomaticComplexMethod:PlaylistScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun PlaylistScreen</ID>
+    <ID>CyclomaticComplexMethod:SettingsScreen.kt:@Composable fun SettingsScreen</ID>
+    <ID>CyclomaticComplexMethod:SongCard.kt:@OptIn(ExperimentalFoundationApi::class) @Composable fun SongCard</ID>
+    <ID>CyclomaticComplexMethod:SyncPipeline.kt:SyncPipeline$suspend fun fetchAllFavoriteMediasWithMeta: FavoriteListFetchResult</ID>
+    <ID>CyclomaticComplexMethod:SyncPipeline.kt:SyncPipeline$suspend fun processFetchedVideos: SyncPipelineResult</ID>
+    <ID>CyclomaticComplexMethod:VocalSplitDetector.kt:VocalSplitDetector$fun parsePages: List&lt;ParsedSongResult&gt;</ID>
+    <ID>LargeClass:IpClassifier.kt:IpClassifier</ID>
+    <ID>LargeClass:SyncPipeline.kt:SyncPipeline</ID>
+    <ID>LongMethod:AccountCastSettingsSection.kt:@Composable private fun BiliCastAndAccountSection</ID>
+    <ID>LongMethod:AiSettingsSection.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable private fun AiConfigSection</ID>
+    <ID>LongMethod:AppDatabase.kt:AppDatabase.Companion.&lt;no name provided&gt;$override fun migrate</ID>
+    <ID>LongMethod:BiliAuthSheets.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun BiliQrLoginSheet</ID>
+    <ID>LongMethod:BiliSearchPreviewSheet.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun BiliSearchPreviewSheet</ID>
+    <ID>LongMethod:CategoryPickerSection.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun CategoryPickerSection</ID>
+    <ID>LongMethod:CategoryScreen.kt:@OptIn(ExperimentalFoundationApi::class) @Composable private fun IpCategoryCard</ID>
+    <ID>LongMethod:CategoryScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun CategoryScreen</ID>
+    <ID>LongMethod:ConversationalAiSection.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun ManualAiResultImportDialog</ID>
+    <ID>LongMethod:ConversationalAiSection.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun PromptExportDialog</ID>
+    <ID>LongMethod:DlnaCastSheet.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun CastStatusBanner</ID>
+    <ID>LongMethod:DlnaCastSheet.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun DlnaDevicePickerSheet</ID>
+    <ID>LongMethod:DuplicateResolutionSheet.kt:@Composable private fun DuplicateGroupCard</ID>
+    <ID>LongMethod:DuplicateResolutionSheet.kt:@OptIn(ExperimentalLayoutApi::class) @Composable private fun DuplicateSongInfoDialog</ID>
+    <ID>LongMethod:DuplicateResolutionSheet.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun DuplicateResolutionSheet</ID>
+    <ID>LongMethod:FastScrollbar.kt:@Composable fun VerticalFastScrollbar</ID>
+    <ID>LongMethod:FolderBackupSettingsSection.kt:@OptIn(ExperimentalLayoutApi::class) @Composable private fun FolderManagementCard</ID>
+    <ID>LongMethod:FolderBackupSettingsSection.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun BackupExportDialog</ID>
+    <ID>LongMethod:FolderSwitcherBar.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun AddFolderPreviewDialog</ID>
+    <ID>LongMethod:FolderSwitcherBar.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun FolderSwitcherBox</ID>
+    <ID>LongMethod:HistoryScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun HistoryScreen</ID>
+    <ID>LongMethod:HomeBars.kt:@Composable internal fun FilterChipStrip</ID>
+    <ID>LongMethod:HomeScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun HomeScreen</ID>
+    <ID>LongMethod:LibraryAiCleanManager.kt:LibraryAiCleanManager$suspend fun recleanLocalLibrary: Result&lt;LocalRecleanResult&gt;</ID>
+    <ID>LongMethod:LibraryBackupManager.kt:LibraryBackupManager$suspend fun exportBackupBundle: KaraNaviBackupBundle</ID>
+    <ID>LongMethod:LibraryBackupManager.kt:LibraryBackupManager$suspend fun restoreBackupBundle: BackupRestoreSummary</ID>
+    <ID>LongMethod:LibrarySyncOrchestrator.kt:LibrarySyncOrchestrator$private suspend fun syncSingleFolderInternal: Result&lt;Pair&lt;Int, String&gt;&gt;</ID>
+    <ID>LongMethod:MainScreen.kt:@Composable private fun MainTabsShell</ID>
+    <ID>LongMethod:PlaylistScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun PlaylistScreen</ID>
+    <ID>LongMethod:RandomSongDialog.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun RandomSongDialog</ID>
+    <ID>LongMethod:SettingsScreen.kt:@Composable fun SettingsScreen</ID>
+    <ID>LongMethod:SongCard.kt:@OptIn(ExperimentalFoundationApi::class) @Composable fun SongCard</ID>
+    <ID>LongMethod:SongEditSheet.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun SongEditSheet</ID>
+    <ID>LongMethod:SyncPipeline.kt:SyncPipeline$suspend fun processFetchedVideos: SyncPipelineResult</ID>
+    <ID>LongMethod:TrashBinSheet.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun TrashBinSheet</ID>
+    <ID>LoopWithTooManyJumpStatements:AiBatchCleaner.kt:AiBatchCleaner.Companion$while</ID>
+    <ID>LoopWithTooManyJumpStatements:AllFoldersAggregator.kt:AllFoldersAggregator$for</ID>
+    <ID>LoopWithTooManyJumpStatements:ArtistExtractor.kt:ArtistExtractor$for</ID>
+    <ID>LoopWithTooManyJumpStatements:BiliAccountController.kt:BiliAccountController$while</ID>
+    <ID>LoopWithTooManyJumpStatements:BiliPlayUrlResolver.kt:BiliPlayUrlResolver.Companion$for</ID>
+    <ID>LoopWithTooManyJumpStatements:BiliSearchClient.kt:BiliSearchClient.Companion$for</ID>
+    <ID>LoopWithTooManyJumpStatements:DuplicateGroupAssigner.kt:DuplicateGroupAssigner$for</ID>
+    <ID>LoopWithTooManyJumpStatements:FolderRepository.kt:FolderRepository$while</ID>
+    <ID>LoopWithTooManyJumpStatements:IdolmasterCatalog.kt:IdolmasterCatalog$for</ID>
+    <ID>LoopWithTooManyJumpStatements:IdolmasterCatalog.kt:IdolmasterCatalog.Companion$for</ID>
+    <ID>LoopWithTooManyJumpStatements:IpClassifier.kt:IpClassifier.IpRuleIndex.Companion$while</ID>
+    <ID>LoopWithTooManyJumpStatements:LibraryAiCleanManager.kt:LibraryAiCleanManager$for</ID>
+    <ID>LoopWithTooManyJumpStatements:LibraryBackupManager.kt:LibraryBackupManager$for</ID>
+    <ID>LoopWithTooManyJumpStatements:SyncPipeline.kt:SyncPipeline$for</ID>
+    <ID>TooManyFunctions:CategoryDao.kt:CategoryDao</ID>
+    <ID>TooManyFunctions:CategoryViewModel.kt:CategoryViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:HomeViewModel.kt:HomeViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:SettingsViewModel.kt:SettingsViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:SongDao.kt:SongDao</ID>
+    <ID>TooManyFunctions:VideoDao.kt:VideoDao</ID>
+    <ID>UnusedParameter:ArtistExtractor.kt:ArtistExtractor$upperName: String = ""</ID>
+    <ID>UnusedParameter:DlnaCastManager.kt:DlnaProtocolHelper$durationMs: Long = 0L</ID>
+  </CurrentIssues>
+</SmellBaseline>

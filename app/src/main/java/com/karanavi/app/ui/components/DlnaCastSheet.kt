@@ -63,10 +63,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.karanavi.app.cast.CastQualityPreference
 import com.karanavi.app.cast.CastUiState
-import com.karanavi.app.cast.DlnaDevice
-import com.karanavi.app.cast.PlayTargetMode
+import com.karanavi.app.domain.model.CastQualityPreference
+import com.karanavi.app.domain.model.DlnaDevice
+import com.karanavi.app.domain.model.PlayTargetMode
 import com.karanavi.app.data.db.model.SongItem
 import java.net.URI
 

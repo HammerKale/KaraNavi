@@ -75,7 +75,9 @@ import androidx.compose.ui.unit.dp
 import com.karanavi.app.data.db.dao.CategoryWithCount
 import com.karanavi.app.data.db.dao.FolderWithStats
 import com.karanavi.app.data.db.model.SongItem
-import com.karanavi.app.service.SyncService
+import com.karanavi.app.ui.common.CategoryDisplayEntry
+import com.karanavi.app.ui.common.LocalTabChromeController
+import com.karanavi.app.ui.common.sortSubCategoriesForParent
 import com.karanavi.app.ui.components.AddToPlaylistSheet
 import com.karanavi.app.ui.components.AllFoldersReadOnlyDialog
 import com.karanavi.app.ui.components.DeleteSongConfirmDialog
@@ -89,6 +91,7 @@ import com.karanavi.app.ui.components.SongListContent
 import com.karanavi.app.ui.components.SubScreenTopBar
 import com.karanavi.app.ui.util.AppTransitions
 import com.karanavi.app.ui.util.BiliPlayerLauncher
+import com.karanavi.app.ui.util.LocalSongPlaybackLauncher
 
 private sealed interface CategoryDetailTarget {
     val key: String
@@ -121,6 +124,8 @@ fun CategoryScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val playbackLauncher = LocalSongPlaybackLauncher.current
+    val tabChrome = LocalTabChromeController.current
 
     val categoriesWithCount by viewModel.categoriesWithCount.collectAsStateWithLifecycle()
     val categoryOverview by viewModel.categoryOverview.collectAsStateWithLifecycle()
@@ -199,6 +204,15 @@ fun CategoryScreen(
         else -> CategoryDetailTarget.None
     }
     val isInDetail = detailTarget != CategoryDetailTarget.None
+
+    LaunchedEffect(tabChrome, isInDetail, isMergeMode) {
+        val activeState = when {
+            isInDetail -> detailListState
+            isMergeMode -> mergeListState
+            else -> treeListState
+        }
+        tabChrome?.reportActiveListState(activeState, resetBottomBar = true)
+    }
 
     // 仅在真正切换到不同的子页面时归零列表；从其他底部 Tab 切回时保持原滚动进度
     var lastObservedDetailKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -294,7 +308,8 @@ fun CategoryScreen(
                         songs = activeSongs,
                         onPlaySong = { song, pageNum ->
                             viewModel.recordPlay(song.id)
-                            BiliPlayerLauncher.openSong(context, song, pageNum)
+                            playbackLauncher?.openSong(context, song, pageNum)
+                                ?: BiliPlayerLauncher.openInBilibiliClient(context, song, pageNum)
                         },
                         onStarClick = viewModel::toggleStarred,
                         onEditClick = { song ->
@@ -593,28 +608,8 @@ fun CategoryScreen(
             onLoadAccountFolders = viewModel::loadAccountFolders,
             onFetchPreview = viewModel::fetchFolderPreview,
             onResetPreview = viewModel::resetFolderPreview,
-            onConfirmAddFolder = { info ->
-                viewModel.confirmAddFolder(info) { params ->
-                    SyncService.startSync(
-                        context = context,
-                        mediaId = params.mediaId,
-                        apiKey = params.aiConfig.apiKey,
-                        baseUrl = params.aiConfig.baseUrl,
-                        model = params.aiConfig.model
-                    )
-                }
-            },
-            onConfirmAddFolders = { infos ->
-                viewModel.confirmAddFolders(infos) { ids, aiConfig ->
-                    SyncService.startBatchSync(
-                        context = context,
-                        mediaIds = ids,
-                        apiKey = aiConfig.apiKey,
-                        baseUrl = aiConfig.baseUrl,
-                        model = aiConfig.model
-                    )
-                }
-            },
+            onConfirmAddFolder = viewModel::confirmAddFolderAndSync,
+            onConfirmAddFolders = viewModel::confirmAddFoldersAndSync,
             onDeleteFolder = { folder, deletePlaylistsAndHistory ->
                 viewModel.deleteFolder(folder.mediaId, deletePlaylistsAndHistory)
                 val suffix = if (deletePlaylistsAndHistory) "并已清理关联歌单与历史" else "（已保留歌单与历史）"

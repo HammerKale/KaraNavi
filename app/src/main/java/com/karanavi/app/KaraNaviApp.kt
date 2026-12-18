@@ -16,8 +16,8 @@ class KaraNaviApp : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
-        ApiClient.enableHttpLogging = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        container = AppContainer(this)
+        val enableHttpLogging = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        container = AppContainer(this, enableHttpLogging = enableHttpLogging)
     }
 
     override fun newImageLoader(): ImageLoader {

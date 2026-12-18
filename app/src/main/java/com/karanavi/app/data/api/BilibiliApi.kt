@@ -155,15 +155,6 @@ interface BilibiliApi {
 }
 
 object ApiClient {
-    @Volatile
-    var cookieHeader: String = ""
-
-    @Volatile
-    var buvid3Header: String = ""
-
-    @Volatile
-    var enableHttpLogging: Boolean = false
-
     val sharedJson: Json = Json {
         ignoreUnknownKeys = true
         coerceInputValues = true
@@ -187,9 +178,18 @@ object ApiClient {
             .build()
     }
 
-    private val okHttpClient: OkHttpClient by lazy {
-        baseOkHttpClient.newBuilder()
-            .addInterceptor(RateLimitInterceptor(loggedInIntervalMs = 165L, guestIntervalMs = 260L))
+    fun createBilibiliApi(
+        sessionStore: BiliSessionStore,
+        enableHttpLogging: Boolean = false
+    ): BilibiliApi {
+        val okHttpClient = baseOkHttpClient.newBuilder()
+            .addInterceptor(
+                RateLimitInterceptor(
+                    sessionStore = sessionStore,
+                    loggedInIntervalMs = 165L,
+                    guestIntervalMs = 260L
+                )
+            )
             .apply {
                 if (enableHttpLogging) {
                     addInterceptor(HttpLoggingInterceptor().apply {
@@ -198,10 +198,8 @@ object ApiClient {
                 }
             }
             .build()
-    }
 
-    val bilibiliApi: BilibiliApi by lazy {
-        Retrofit.Builder()
+        return Retrofit.Builder()
             .baseUrl("https://api.bilibili.com/")
             .client(okHttpClient)
             .addConverterFactory(sharedJson.asConverterFactory("application/json".toMediaType()))

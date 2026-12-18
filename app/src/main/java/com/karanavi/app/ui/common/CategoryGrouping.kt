@@ -1,4 +1,4 @@
-package com.karanavi.app.ui.screen.category
+package com.karanavi.app.ui.common
 
 import androidx.compose.runtime.Immutable
 import com.karanavi.app.data.db.dao.CategoryWithCount

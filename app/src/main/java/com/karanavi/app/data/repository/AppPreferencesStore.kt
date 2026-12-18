@@ -2,22 +2,19 @@ package com.karanavi.app.data.repository
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.karanavi.app.cast.CastQualityPreference
-import com.karanavi.app.cast.DlnaDevice
-import com.karanavi.app.cast.PlayTargetMode
-import com.karanavi.app.data.api.ApiClient
-import com.karanavi.app.data.api.BiliPassportClient
-import com.karanavi.app.data.api.BiliPlayUrlResolver
+import com.karanavi.app.domain.model.CastPreferencesStore
+import com.karanavi.app.domain.model.CastQualityPreference
+import com.karanavi.app.domain.model.DlnaDevice
+import com.karanavi.app.domain.model.PlayTargetMode
 import com.karanavi.app.domain.model.ThemeMode
 import com.karanavi.app.domain.sync.SyncPipeline
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.util.concurrent.atomic.AtomicLong
 
 /**
- * 全局应用配置单一数据源，替代在多个 ViewModel 中重复监听 SharedPreferences
+ * 纯本地配置持久化存储（零网络请求、零全局单例副作用）。
  */
-class UserPreferencesRepository(context: Context) {
+class AppPreferencesStore(context: Context) : CastPreferencesStore {
 
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -55,10 +52,10 @@ class UserPreferencesRepository(context: Context) {
     val showSongCovers = _showSongCovers.asStateFlow()
 
     private val _playTargetMode = MutableStateFlow(loadPlayTargetMode())
-    val playTargetMode = _playTargetMode.asStateFlow()
+    override val playTargetMode = _playTargetMode.asStateFlow()
 
     private val _castQualityPreference = MutableStateFlow(loadCastQualityPreference())
-    val castQualityPreference = _castQualityPreference.asStateFlow()
+    override val castQualityPreference = _castQualityPreference.asStateFlow()
 
     private val _isCookieExpired = MutableStateFlow(
         prefs.getBoolean(KEY_BILI_COOKIE_EXPIRED, false) && _biliCookie.value.isNotBlank()
@@ -68,14 +65,8 @@ class UserPreferencesRepository(context: Context) {
     private val _isExpiryBannerDismissed = MutableStateFlow(false)
     val isExpiryBannerDismissed = _isExpiryBannerDismissed.asStateFlow()
 
-    private val lastSilentLoginCheckMs = AtomicLong(0L)
-
     private val _savedDlnaDevice = MutableStateFlow(loadSavedDlnaDevice())
-    val savedDlnaDevice = _savedDlnaDevice.asStateFlow()
-
-    init {
-        ApiClient.cookieHeader = _biliCookie.value
-    }
+    override val savedDlnaDevice = _savedDlnaDevice.asStateFlow()
 
     fun setThemeMode(mode: ThemeMode) {
         _themeMode.value = mode
@@ -113,12 +104,12 @@ class UserPreferencesRepository(context: Context) {
             .apply()
     }
 
-    fun setBiliAuth(
+    internal fun saveBiliAuth(
         cookie: String,
         userSummary: String,
-        mid: Long = 0L,
-        userName: String = "",
-        avatarUrl: String = ""
+        mid: Long,
+        userName: String,
+        avatarUrl: String
     ) {
         val cleanedCookie = cookie.trim()
         val cleanedSummary = userSummary.trim()
@@ -131,8 +122,6 @@ class UserPreferencesRepository(context: Context) {
         _biliUserAvatar.value = cleanedAvatar
         _isCookieExpired.value = false
         _isExpiryBannerDismissed.value = false
-        ApiClient.cookieHeader = cleanedCookie
-        BiliPlayUrlResolver.invalidateWbiCache()
         prefs.edit()
             .putString(KEY_BILI_COOKIE, cleanedCookie)
             .putString(KEY_BILI_USER_SUMMARY, cleanedSummary)
@@ -143,7 +132,7 @@ class UserPreferencesRepository(context: Context) {
             .apply()
     }
 
-    fun updateBiliProfile(mid: Long, userName: String, avatarUrl: String) {
+    internal fun saveBiliProfile(mid: Long, userName: String, avatarUrl: String) {
         val cleanedName = userName.trim()
         val cleanedAvatar = avatarUrl.trim()
         val resolvedSummary = cleanedName.ifBlank { if (mid > 0L) "UID $mid" else _biliUserSummary.value }
@@ -159,26 +148,7 @@ class UserPreferencesRepository(context: Context) {
             .apply()
     }
 
-    fun clearBiliAuth() {
-        setBiliAuth("", "", 0L, "", "")
-    }
-
-    fun setShowSongCovers(enabled: Boolean) {
-        _showSongCovers.value = enabled
-        prefs.edit().putBoolean(KEY_SHOW_SONG_COVERS, enabled).apply()
-    }
-
-    fun setPlayTargetMode(mode: PlayTargetMode) {
-        _playTargetMode.value = mode
-        prefs.edit().putString(KEY_PLAY_TARGET_MODE, mode.name).apply()
-    }
-
-    fun setCastQualityPreference(pref: CastQualityPreference) {
-        _castQualityPreference.value = pref
-        prefs.edit().putString(KEY_CAST_QUALITY_PREF, pref.name).apply()
-    }
-
-    fun markCookieExpired(expired: Boolean) {
+    internal fun saveCookieExpired(expired: Boolean) {
         val effective = expired && _biliCookie.value.isNotBlank()
         _isCookieExpired.value = effective
         if (effective) {
@@ -191,52 +161,22 @@ class UserPreferencesRepository(context: Context) {
         _isExpiryBannerDismissed.value = true
     }
 
-    /**
-     * 静默检测 B 站登录态：
-     * - 未配置 Cookie 时直接重置过期标志；
-     * - 网络超时或断开时保持原状态，绝不误判为过期；
-     * - 明确收到 isLogin == false 时持久化标记过期，供点歌页横幅与设置页提示重新扫码。
-     */
-    suspend fun verifyBiliLoginSilently(force: Boolean = false): Boolean {
-        val cookie = _biliCookie.value
-        if (cookie.isBlank()) {
-            markCookieExpired(false)
-            return true
-        }
-        val now = System.currentTimeMillis()
-        if (!force && now - lastSilentLoginCheckMs.get() < LOGIN_CHECK_THROTTLE_MS) {
-            return !_isCookieExpired.value
-        }
-        lastSilentLoginCheckMs.set(now)
-        ApiClient.cookieHeader = cookie
-        val result = BiliPassportClient.verifyAccount(ApiClient.bilibiliApi)
-        return result.fold(
-            onSuccess = { info ->
-                if (info.isLogin) {
-                    markCookieExpired(false)
-                    updateBiliProfile(
-                        mid = info.mid,
-                        userName = info.uname,
-                        avatarUrl = info.face
-                    )
-                    true
-                } else {
-                    markCookieExpired(true)
-                    false
-                }
-            },
-            onFailure = { !_isCookieExpired.value }
-        )
+    fun setShowSongCovers(enabled: Boolean) {
+        _showSongCovers.value = enabled
+        prefs.edit().putBoolean(KEY_SHOW_SONG_COVERS, enabled).apply()
     }
 
-    fun canModifyRemoteFolder(creatorMid: Long): Boolean = canModifyRemoteFolder(
-        folderCreatorMid = creatorMid,
-        cookie = _biliCookie.value,
-        currentUserMid = _biliUserMid.value,
-        isCookieExpired = _isCookieExpired.value
-    )
+    override fun setPlayTargetMode(mode: PlayTargetMode) {
+        _playTargetMode.value = mode
+        prefs.edit().putString(KEY_PLAY_TARGET_MODE, mode.name).apply()
+    }
 
-    fun setSavedDlnaDevice(device: DlnaDevice?) {
+    override fun setCastQualityPreference(pref: CastQualityPreference) {
+        _castQualityPreference.value = pref
+        prefs.edit().putString(KEY_CAST_QUALITY_PREF, pref.name).apply()
+    }
+
+    override fun setSavedDlnaDevice(device: DlnaDevice?) {
         _savedDlnaDevice.value = device
         val editor = prefs.edit()
         if (device == null) {
@@ -327,7 +267,6 @@ class UserPreferencesRepository(context: Context) {
         private const val KEY_PLAY_TARGET_MODE = "play_target_mode"
         private const val KEY_CAST_QUALITY_PREF = "cast_quality_pref"
         private const val KEY_BILI_COOKIE_EXPIRED = "bili_cookie_expired"
-        private const val LOGIN_CHECK_THROTTLE_MS = 5 * 60 * 1000L
         private const val KEY_DLNA_UDN = "dlna_device_udn"
         private const val KEY_DLNA_NAME = "dlna_device_name"
         private const val KEY_DLNA_LOCATION = "dlna_device_location"
@@ -339,20 +278,5 @@ class UserPreferencesRepository(context: Context) {
         const val DEFAULT_MEDIA_INPUT = ""
         const val DEFAULT_AI_BASE_URL = "https://api.deepseek.com"
         const val DEFAULT_AI_MODEL = "deepseek-chat"
-
-        /**
-         * 判断当前账号是否有权写入目标 B 站收藏夹：
-         * 必须同时满足已登录未过期、Cookie 含有效 bili_jct、且收藏夹创建者为当前登录账号本人。
-         */
-        fun canModifyRemoteFolder(
-            folderCreatorMid: Long,
-            cookie: String,
-            currentUserMid: Long,
-            isCookieExpired: Boolean
-        ): Boolean {
-            if (isCookieExpired) return false
-            if (currentUserMid <= 0L || folderCreatorMid != currentUserMid) return false
-            return !BiliPassportClient.extractCsrfToken(cookie).isNullOrBlank()
-        }
     }
 }

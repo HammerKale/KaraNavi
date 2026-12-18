@@ -3,34 +3,43 @@ package com.karanavi.app.ui.screen.home
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.karanavi.app.cast.PlayTargetMode
-import com.karanavi.app.data.api.BiliSearchVideoItem
-import com.karanavi.app.data.api.model.FavFolderInfo
+import com.karanavi.app.domain.model.BiliSearchVideoItem
+import com.karanavi.app.domain.sync.RemoteFolderInfo
 import com.karanavi.app.data.db.dao.CategoryWithCount
 import com.karanavi.app.data.db.dao.FolderWithStats
 import com.karanavi.app.data.db.dao.PendingRemovalVideoItem
 import com.karanavi.app.data.db.dao.PlaylistWithCount
 import com.karanavi.app.data.db.model.SongItem
 import com.karanavi.app.data.repository.AiConfig
+import com.karanavi.app.data.repository.AppPreferencesStore
+import com.karanavi.app.data.repository.BiliAuthRepository
+import com.karanavi.app.data.repository.BiliDiscoveryRepository
 import com.karanavi.app.data.repository.BiliVideoPreviewData
-import com.karanavi.app.data.repository.FavoriteRepository
+import com.karanavi.app.data.repository.CategoryRepository
+import com.karanavi.app.data.repository.FolderRepository
+import com.karanavi.app.data.repository.LibrarySyncOrchestrator
+import com.karanavi.app.data.repository.PlayHistoryRepository
+import com.karanavi.app.data.repository.PlaylistRepository
 import com.karanavi.app.data.repository.RemoteFavDealResult
+import com.karanavi.app.data.repository.SongRepository
 import com.karanavi.app.data.repository.SyncState
-import com.karanavi.app.data.repository.UserPreferencesRepository
 import com.karanavi.app.domain.dedup.DuplicateGroupAssigner
+import com.karanavi.app.domain.model.PlayTargetMode
 import com.karanavi.app.domain.model.SongLanguage
 import com.karanavi.app.ui.common.AccountFoldersUiState
+import com.karanavi.app.ui.common.CategoryDisplayEntry
 import com.karanavi.app.ui.common.FolderActionDelegate
 import com.karanavi.app.ui.common.FolderPreviewUiState
-import com.karanavi.app.ui.screen.category.CategoryDisplayEntry
-import com.karanavi.app.ui.screen.category.buildCategoryOverview
-import com.karanavi.app.ui.screen.category.normalizeArtistBucketKey
+import com.karanavi.app.ui.common.SongActionDelegate
+import com.karanavi.app.ui.common.SyncRequestParams
+import com.karanavi.app.ui.common.SyncScheduler
+import com.karanavi.app.ui.common.buildCategoryOverview
+import com.karanavi.app.ui.common.normalizeArtistBucketKey
 import java.text.Collator
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -64,58 +73,55 @@ data class SongSortState(
     val ascending: Boolean = SongSortOption.FAVORITE_ORDER.defaultAscending
 )
 
-data class SyncRequestParams(
-    val mediaId: Long,
-    val aiConfig: AiConfig
-)
-
-@Immutable
-data class BiliSearchUiState(
-    val activeQuery: String = "",
-    val isSearching: Boolean = false,
-    val hasSearched: Boolean = false,
-    val results: List<BiliSearchVideoItem> = emptyList(),
-    val error: String? = null
-)
-
-@Immutable
-data class BiliPreviewUiState(
-    val item: BiliSearchVideoItem? = null,
-    val isLoading: Boolean = false,
-    val detail: BiliVideoPreviewData? = null,
-    val error: String? = null,
-    val isCollecting: Boolean = false,
-    val collectedFolderIds: Set<Long> = emptySet()
-)
-
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class HomeViewModel(
-    private val repository: FavoriteRepository,
-    private val preferencesRepository: UserPreferencesRepository
+    private val folderRepository: FolderRepository,
+    private val songRepository: SongRepository,
+    private val categoryRepository: CategoryRepository,
+    private val playlistRepository: PlaylistRepository,
+    private val playHistoryRepository: PlayHistoryRepository,
+    private val discoveryRepository: BiliDiscoveryRepository,
+    private val syncOrchestrator: LibrarySyncOrchestrator,
+    private val preferencesStore: AppPreferencesStore,
+    private val authRepository: BiliAuthRepository,
+    private val syncScheduler: SyncScheduler
 ) : ViewModel() {
 
-    val folderDelegate = FolderActionDelegate(repository, preferencesRepository, viewModelScope)
+    val folderDelegate = FolderActionDelegate(folderRepository, preferencesStore, authRepository, viewModelScope)
+    private val songActionDelegate = SongActionDelegate(
+        songRepository = songRepository,
+        categoryRepository = categoryRepository,
+        playlistRepository = playlistRepository,
+        playHistoryRepository = playHistoryRepository,
+        scope = viewModelScope,
+        folderRepository = folderRepository
+    )
+    private val biliSearchDelegate = BiliSearchDelegate(
+        discoveryRepository = discoveryRepository,
+        foldersProvider = { folderDelegate.folders.value },
+        scope = viewModelScope
+    )
     val folders: StateFlow<List<FolderWithStats>> = folderDelegate.folders
     val activeFolderId: StateFlow<Long> = folderDelegate.activeFolderId
     val isAllFoldersMode: StateFlow<Boolean> = folderDelegate.isAllFoldersMode
     val folderPreviewState: StateFlow<FolderPreviewUiState> = folderDelegate.previewState
     val accountFoldersState: StateFlow<AccountFoldersUiState> = folderDelegate.accountFoldersState
     val isBiliLoggedIn: StateFlow<Boolean> = folderDelegate.isBiliLoggedIn
-    val biliUserAvatar: StateFlow<String> = preferencesRepository.biliUserAvatar
-    val biliUserName: StateFlow<String> = preferencesRepository.biliUserName
-    val isCookieExpired: StateFlow<Boolean> = preferencesRepository.isCookieExpired
-    val isExpiryBannerDismissed: StateFlow<Boolean> = preferencesRepository.isExpiryBannerDismissed
+    val biliUserAvatar: StateFlow<String> = authRepository.biliUserAvatar
+    val biliUserName: StateFlow<String> = authRepository.biliUserName
+    val isCookieExpired: StateFlow<Boolean> = authRepository.isCookieExpired
+    val isExpiryBannerDismissed: StateFlow<Boolean> = authRepository.isExpiryBannerDismissed
 
     val canModifyActiveRemoteFolder: StateFlow<Boolean> = combine(
         activeFolderId,
         folders,
-        preferencesRepository.biliCookie,
-        preferencesRepository.biliUserMid,
-        preferencesRepository.isCookieExpired
+        authRepository.biliCookie,
+        authRepository.biliUserMid,
+        authRepository.isCookieExpired
     ) { folderId, folderList, cookie, currentMid, expired ->
         if (folderId <= 0L) return@combine false
         val activeFolder = folderList.firstOrNull { it.mediaId == folderId } ?: return@combine false
-        UserPreferencesRepository.canModifyRemoteFolder(
+        BiliAuthRepository.canModifyRemoteFolder(
             folderCreatorMid = activeFolder.creatorMid,
             cookie = cookie,
             currentUserMid = currentMid,
@@ -125,12 +131,12 @@ class HomeViewModel(
 
     val ownedFolders: StateFlow<List<FolderWithStats>> = combine(
         folders,
-        preferencesRepository.biliCookie,
-        preferencesRepository.biliUserMid,
-        preferencesRepository.isCookieExpired
+        authRepository.biliCookie,
+        authRepository.biliUserMid,
+        authRepository.isCookieExpired
     ) { folderList, cookie, currentMid, expired ->
         folderList.filter { folder ->
-            UserPreferencesRepository.canModifyRemoteFolder(
+            BiliAuthRepository.canModifyRemoteFolder(
                 folderCreatorMid = folder.creatorMid,
                 cookie = cookie,
                 currentUserMid = currentMid,
@@ -139,26 +145,19 @@ class HomeViewModel(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val playTargetMode: StateFlow<PlayTargetMode> = preferencesRepository.playTargetMode
+    val playTargetMode: StateFlow<PlayTargetMode> = preferencesStore.playTargetMode
 
     // ===== 站内直搜 B 站伴奏与预览状态 =====
-    private val _biliSearchState = MutableStateFlow(BiliSearchUiState())
-    val biliSearchState = _biliSearchState.asStateFlow()
-    private var biliSearchJob: Job? = null
+    val biliSearchState: StateFlow<BiliSearchUiState> = biliSearchDelegate.searchState
+    val biliPreviewState: StateFlow<BiliPreviewUiState> = biliSearchDelegate.previewState
 
-    private val _biliPreviewState = MutableStateFlow(BiliPreviewUiState())
-    val biliPreviewState = _biliPreviewState.asStateFlow()
-    private var biliPreviewJob: Job? = null
+    fun dismissExpiryBanner() = authRepository.dismissExpiryBanner()
 
-    fun dismissExpiryBanner() = preferencesRepository.dismissExpiryBanner()
+    suspend fun hasOtherActivePartsInSameVideo(song: SongItem): Boolean =
+        songActionDelegate.hasOtherActivePartsInSameVideo(song)
 
-    suspend fun hasOtherActivePartsInSameVideo(song: SongItem): Boolean {
-        if (song.mediaId <= 0L || song.bvid.isBlank()) return false
-        return repository.countRemainingActiveSongsForBvid(song.mediaId, song.bvid, listOf(song.id)) > 0
-    }
-
-    val aiConfig: StateFlow<AiConfig> = preferencesRepository.aiConfig
-    val syncState: StateFlow<SyncState> = repository.syncState
+    val aiConfig: StateFlow<AiConfig> = preferencesStore.aiConfig
+    val syncState: StateFlow<SyncState> = syncOrchestrator.syncState
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery = _searchQuery.asStateFlow()
@@ -174,26 +173,26 @@ class HomeViewModel(
 
     val allCategories: StateFlow<List<CategoryWithCount>> =
         folderDelegate.effectiveFolderIdFlow
-            .flatMapLatest { repository.getCategoriesWithCountForFolder(it) }
+            .flatMapLatest { categoryRepository.getCategoriesWithCountForFolder(it) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val allPlaylists: StateFlow<List<PlaylistWithCount>> =
-        repository.getAllPlaylistsWithCount()
+        playlistRepository.getAllPlaylistsWithCount()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val duplicateSongs: StateFlow<List<SongItem>> =
         folderDelegate.effectiveFolderIdFlow
-            .flatMapLatest { repository.getDuplicateSongsForFolder(it) }
+            .flatMapLatest { songRepository.getDuplicateSongsForFolder(it) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val pendingRemovalVideos: StateFlow<List<PendingRemovalVideoItem>> =
         folderDelegate.effectiveFolderIdFlow
-            .flatMapLatest { repository.getPendingRemovalVideosForFolder(it) }
+            .flatMapLatest { songRepository.getPendingRemovalVideosForFolder(it) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val trashSongs: StateFlow<List<SongItem>> =
         folderDelegate.effectiveFolderIdFlow
-            .flatMapLatest { repository.getTrashSongsForFolder(it) }
+            .flatMapLatest { songRepository.getTrashSongsForFolder(it) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val filterParamsFlow = combine(
@@ -206,7 +205,7 @@ class HomeViewModel(
     }
 
     val songs: StateFlow<List<SongItem>> = combine(
-        folderDelegate.effectiveFolderIdFlow.flatMapLatest { repository.getSongsForFolder(it) },
+        folderDelegate.effectiveFolderIdFlow.flatMapLatest { songRepository.getSongsForFolder(it) },
         allCategories,
         filterParamsFlow
     ) { allSongs, categories, params ->
@@ -258,11 +257,16 @@ class HomeViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     // ===== 多选与批量操作 =====
-    private val _isSelectionMode = MutableStateFlow(false)
-    val isSelectionMode = _isSelectionMode.asStateFlow()
-
-    private val _selectedSongIds = MutableStateFlow<Set<Long>>(emptySet())
-    val selectedSongIds = _selectedSongIds.asStateFlow()
+    private val selectionDelegate = SongSelectionDelegate(
+        songRepository = songRepository,
+        folderRepository = folderRepository,
+        activeFolderIdProvider = { activeFolderId.value },
+        canModifyActiveRemoteProvider = { canModifyActiveRemoteFolder.value },
+        displayedSongsProvider = { songs.value },
+        scope = viewModelScope
+    )
+    val isSelectionMode: StateFlow<Boolean> = selectionDelegate.isSelectionMode
+    val selectedSongIds: StateFlow<Set<Long>> = selectionDelegate.selectedSongIds
 
     init {
         folderDelegate.startFolderReconciliation()
@@ -280,121 +284,33 @@ class HomeViewModel(
     fun deleteFolder(mediaId: Long, deletePlaylistsAndHistory: Boolean = false) =
         folderDelegate.deleteFolder(mediaId, deletePlaylistsAndHistory)
 
-    fun confirmAddFolder(info: FavFolderInfo, onAdded: (SyncRequestParams) -> Unit) {
+    fun confirmAddFolderAndSync(info: RemoteFolderInfo) {
         folderDelegate.confirmAddFolder(info) { addedId ->
-            onAdded(SyncRequestParams(mediaId = addedId, aiConfig = aiConfig.value))
+            syncScheduler.startSync(mediaId = addedId, aiConfig = aiConfig.value)
         }
     }
 
-    fun confirmAddFolders(infos: List<FavFolderInfo>, onAdded: (List<Long>, AiConfig) -> Unit) {
+    fun confirmAddFoldersAndSync(infos: List<RemoteFolderInfo>) {
         folderDelegate.confirmAddFolders(infos) { addedIds ->
-            onAdded(addedIds, aiConfig.value)
+            syncScheduler.startBatchSync(mediaIds = addedIds, aiConfig = aiConfig.value)
         }
     }
 
     fun onSearchQueryChanged(newQuery: String) {
         _searchQuery.value = newQuery
-        val trimmed = newQuery.trim()
-        val currentSearch = _biliSearchState.value
-        if (trimmed.isEmpty() || (currentSearch.activeQuery.isNotEmpty() && currentSearch.activeQuery != trimmed)) {
-            clearBiliSearch()
-        }
+        biliSearchDelegate.onQueryChanged(newQuery)
     }
 
-    fun triggerBiliSearch() {
-        val query = _searchQuery.value.trim()
-        if (query.isEmpty()) return
-        biliSearchJob?.cancel()
-        biliSearchJob = viewModelScope.launch {
-            _biliSearchState.value = BiliSearchUiState(
-                activeQuery = query,
-                isSearching = true,
-                hasSearched = true
-            )
-            repository.searchBiliKaraokeVideos(query).fold(
-                onSuccess = { items ->
-                    _biliSearchState.value = BiliSearchUiState(
-                        activeQuery = query,
-                        isSearching = false,
-                        hasSearched = true,
-                        results = items
-                    )
-                },
-                onFailure = { err ->
-                    _biliSearchState.value = BiliSearchUiState(
-                        activeQuery = query,
-                        isSearching = false,
-                        hasSearched = true,
-                        error = err.message ?: "搜索失败，请稍后重试"
-                    )
-                }
-            )
-        }
-    }
+    fun triggerBiliSearch() = biliSearchDelegate.triggerSearch(_searchQuery.value)
 
-    fun clearBiliSearch() {
-        biliSearchJob?.cancel()
-        biliSearchJob = null
-        if (_biliSearchState.value != BiliSearchUiState()) {
-            _biliSearchState.value = BiliSearchUiState()
-        }
-    }
+    fun clearBiliSearch() = biliSearchDelegate.clearSearch()
 
-    fun openBiliPreview(item: BiliSearchVideoItem) {
-        biliPreviewJob?.cancel()
-        _biliPreviewState.value = BiliPreviewUiState(
-            item = item,
-            isLoading = true
-        )
-        biliPreviewJob = viewModelScope.launch {
-            repository.fetchVideoPreviewDetail(item).fold(
-                onSuccess = { detail ->
-                    _biliPreviewState.update { current ->
-                        if (current.item?.bvid != item.bvid) current
-                        else current.copy(isLoading = false, detail = detail, error = null)
-                    }
-                },
-                onFailure = { err ->
-                    _biliPreviewState.update { current ->
-                        if (current.item?.bvid != item.bvid) current
-                        else current.copy(isLoading = false, error = err.message ?: "加载视频详情失败")
-                    }
-                }
-            )
-        }
-    }
+    fun openBiliPreview(item: BiliSearchVideoItem) = biliSearchDelegate.openPreview(item)
 
-    fun dismissBiliPreview() {
-        biliPreviewJob?.cancel()
-        biliPreviewJob = null
-        _biliPreviewState.value = BiliPreviewUiState()
-    }
+    fun dismissBiliPreview() = biliSearchDelegate.dismissPreview()
 
-    fun collectPreviewToFolder(mediaId: Long, onDone: (Boolean, String) -> Unit) {
-        val current = _biliPreviewState.value
-        val detail = current.detail ?: return
-        if (current.isCollecting) return
-        val folderName = folders.value.firstOrNull { it.mediaId == mediaId }?.title?.ifBlank { "ml$mediaId" }
-            ?: "ml$mediaId"
-        viewModelScope.launch {
-            _biliPreviewState.update { it.copy(isCollecting = true) }
-            repository.collectAndImportVideoToFolder(mediaId, detail).fold(
-                onSuccess = { songCount ->
-                    _biliPreviewState.update {
-                        it.copy(
-                            isCollecting = false,
-                            collectedFolderIds = it.collectedFolderIds + mediaId
-                        )
-                    }
-                    onDone(true, "已收藏至「$folderName」并加入本地曲库（$songCount 首）")
-                },
-                onFailure = { err ->
-                    _biliPreviewState.update { it.copy(isCollecting = false) }
-                    onDone(false, "收藏失败：${err.message ?: "请稍后重试"}")
-                }
-            )
-        }
-    }
+    fun collectPreviewToFolder(mediaId: Long, onDone: (Boolean, String) -> Unit) =
+        biliSearchDelegate.collectPreviewToFolder(mediaId, onDone)
 
     fun onFilterSelected(filter: QuickFilter) {
         _selectedFilter.value = filter
@@ -423,47 +339,31 @@ class HomeViewModel(
         )
     }
 
+    fun startActiveFolderSync(): Boolean {
+        val params = buildSyncParams() ?: return false
+        syncScheduler.startSync(params)
+        return true
+    }
+
     fun dismissSyncFeedback() {
-        repository.clearSyncFeedback()
+        syncOrchestrator.clearSyncFeedback()
     }
 
-    fun recordPlay(songId: Long) {
-        viewModelScope.launch {
-            repository.recordPlayHistory(songId)
-        }
-    }
+    fun recordPlay(songId: Long) = songActionDelegate.recordPlay(songId)
 
-    fun toggleStarred(song: SongItem) {
-        viewModelScope.launch {
-            repository.toggleStarred(song.id, song.isStarred)
-        }
-    }
+    fun toggleStarred(song: SongItem) = songActionDelegate.toggleStarred(song)
 
     fun deleteSong(
         song: SongItem,
         removeFromRemote: Boolean = false,
         onDone: (String) -> Unit = {}
-    ) {
-        viewModelScope.launch {
-            val shouldCheckRemote = removeFromRemote &&
-                canModifyActiveRemoteFolder.value &&
-                song.mediaId > 0L
-            val (safeBvids, skippedMultiPart) = if (shouldCheckRemote) {
-                repository.partitionRemovableBvids(song.mediaId, listOf(song))
-            } else {
-                emptyList<String>() to 0
-            }
-
-            repository.deleteSong(song.id)
-            _selectedSongIds.update { it - song.id }
-
-            val remoteResult = if (shouldCheckRemote) {
-                repository.removeVideosFromRemoteFavorite(song.mediaId, safeBvids, skippedMultiPart)
-            } else null
-
-            onDone("已删除「${song.cleanSongName}」${formatRemoteDealSuffix(remoteResult)}")
-        }
-    }
+    ) = songActionDelegate.deleteSongWithRemoteOption(
+        song = song,
+        removeFromRemote = removeFromRemote,
+        canModifyRemote = canModifyActiveRemoteFolder.value,
+        onAfterLocalDelete = { selectionDelegate.removeFromSelection(song.id) },
+        onDone = onDone
+    )
 
     fun updateSong(
         songId: Long,
@@ -471,126 +371,49 @@ class HomeViewModel(
         artist: String?,
         language: String,
         categoryIds: List<Long>
-    ) {
-        viewModelScope.launch {
-            repository.updateSongDetails(songId, songName, artist, language, categoryIds)
-        }
-    }
+    ) = songActionDelegate.updateSong(songId, songName, artist, language, categoryIds)
 
     suspend fun getCategoryIdsForSong(songId: Long): List<Long> =
-        repository.getCategoryIdsForSong(songId)
+        songActionDelegate.getCategoryIdsForSong(songId)
 
-    fun addSongsToPlaylist(playlistId: Long, songIds: List<Long>, onDone: () -> Unit = {}) {
-        if (songIds.isEmpty()) return
-        viewModelScope.launch {
-            repository.addSongsToPlaylist(playlistId, songIds)
-            onDone()
-        }
-    }
+    fun addSongsToPlaylist(playlistId: Long, songIds: List<Long>, onDone: () -> Unit = {}) =
+        songActionDelegate.addSongsToPlaylist(playlistId, songIds, onDone)
 
-    fun createPlaylistAndAddSongs(name: String, songIds: List<Long>, onDone: () -> Unit = {}) {
-        val trimmed = name.trim()
-        if (trimmed.isEmpty() || songIds.isEmpty()) return
-        viewModelScope.launch {
-            val playlistId = repository.createPlaylist(trimmed)
-            repository.addSongsToPlaylist(playlistId, songIds)
-            onDone()
-        }
-    }
+    fun createPlaylistAndAddSongs(name: String, songIds: List<Long>, onDone: () -> Unit = {}) =
+        songActionDelegate.createPlaylistAndAddSongs(name, songIds, onDone)
 
-    fun toggleSelectionMode() {
-        val next = !_isSelectionMode.value
-        _isSelectionMode.value = next
-        if (!next) {
-            _selectedSongIds.value = emptySet()
-        }
-    }
+    fun toggleSelectionMode() = selectionDelegate.toggleSelectionMode()
 
-    fun exitSelectionMode() {
-        _isSelectionMode.value = false
-        _selectedSongIds.value = emptySet()
-    }
+    fun exitSelectionMode() = selectionDelegate.exitSelectionMode()
 
-    fun toggleSongSelection(songId: Long) {
-        _selectedSongIds.update { current ->
-            if (current.contains(songId)) current - songId else current + songId
-        }
-    }
+    fun toggleSongSelection(songId: Long) = selectionDelegate.toggleSongSelection(songId)
 
-    fun selectAllDisplayed(songIds: List<Long>) {
-        _selectedSongIds.value = songIds.toSet()
-    }
+    fun selectAllDisplayed(songIds: List<Long>) = selectionDelegate.selectAllDisplayed(songIds)
 
-    fun clearSelection() {
-        _selectedSongIds.value = emptySet()
-    }
+    fun clearSelection() = selectionDelegate.clearSelection()
 
     fun batchUpdateCategoriesAndLanguage(
         categoryIds: List<Long>,
         replaceCategories: Boolean,
         language: String?,
         onDone: () -> Unit
-    ) {
-        val ids = _selectedSongIds.value.toList()
-        if (ids.isEmpty()) return
-        viewModelScope.launch {
-            repository.batchUpdateCategoriesAndLanguage(ids, categoryIds, replaceCategories, language)
-            exitSelectionMode()
-            onDone()
-        }
-    }
+    ) = selectionDelegate.batchUpdateCategoriesAndLanguage(categoryIds, replaceCategories, language, onDone)
 
     fun batchDeleteSelectedSongs(
         removeFromRemote: Boolean = false,
         onDone: (String) -> Unit
-    ) {
-        val ids = _selectedSongIds.value.toList()
-        if (ids.isEmpty()) return
-        val folderId = activeFolderId.value
-        val targetSongs = songs.value.filter { it.id in _selectedSongIds.value }
-        viewModelScope.launch {
-            val shouldCheckRemote = removeFromRemote && canModifyActiveRemoteFolder.value && folderId > 0L
-            val (safeBvids, skippedMultiPart) = if (shouldCheckRemote) {
-                repository.partitionRemovableBvids(folderId, targetSongs)
-            } else {
-                emptyList<String>() to 0
-            }
-
-            repository.deleteSongs(ids)
-            exitSelectionMode()
-
-            val remoteResult = if (shouldCheckRemote) {
-                repository.removeVideosFromRemoteFavorite(folderId, safeBvids, skippedMultiPart)
-            } else null
-
-            onDone("已删除 ${ids.size} 首曲目${formatRemoteDealSuffix(remoteResult)}")
-        }
-    }
+    ) = selectionDelegate.batchDeleteSelectedSongs(removeFromRemote, onDone)
 
     fun createCategory(name: String, onCreated: (Long) -> Unit) {
         val currentId = activeFolderId.value.takeIf { it > 0L } ?: return
-        viewModelScope.launch {
-            val id = repository.createIpCategory(currentId, name)
-            onCreated(id)
-        }
+        songActionDelegate.createCategory(currentId, name, onCreated)
     }
 
-    fun selectAllPartsForBvid(bvid: String, displayedSongs: List<SongItem>): Int {
-        val partIds = displayedSongs.filter { it.bvid == bvid }.map { it.id }
-        _selectedSongIds.update { it + partIds }
-        return partIds.size
-    }
+    fun selectAllPartsForBvid(bvid: String, displayedSongs: List<SongItem>): Int =
+        selectionDelegate.selectAllPartsForBvid(bvid, displayedSongs)
 
-    fun selectAllPartsForSelected(displayedSongs: List<SongItem>): Int {
-        val selectedBvids = displayedSongs
-            .filter { _selectedSongIds.value.contains(it.id) }
-            .map { it.bvid }
-            .toSet()
-        if (selectedBvids.isEmpty()) return 0
-        val allPartIds = displayedSongs.filter { selectedBvids.contains(it.bvid) }.map { it.id }
-        _selectedSongIds.update { it + allPartIds }
-        return allPartIds.size
-    }
+    fun selectAllPartsForSelected(displayedSongs: List<SongItem>): Int =
+        selectionDelegate.selectAllPartsForSelected(displayedSongs)
 
     fun resolveDuplicateGroup(
         keepIds: List<Long>,
@@ -607,15 +430,15 @@ class HomeViewModel(
                 canModifyActiveRemoteFolder.value &&
                 folderId > 0L
             val (safeBvids, skippedMultiPart) = if (shouldCheckRemote) {
-                repository.partitionRemovableBvids(folderId, targetSongs)
+                folderRepository.partitionRemovableBvids(folderId, targetSongs)
             } else {
                 emptyList<String>() to 0
             }
 
-            repository.resolveDuplicateGroup(keepIds, discardIds)
+            songRepository.resolveDuplicateGroup(keepIds, discardIds)
 
             val remoteResult = if (shouldCheckRemote) {
-                repository.removeVideosFromRemoteFavorite(folderId, safeBvids, skippedMultiPart)
+                folderRepository.removeVideosFromRemoteFavorite(folderId, safeBvids, skippedMultiPart)
             } else null
 
             val baseMsg = when {
@@ -632,7 +455,7 @@ class HomeViewModel(
     fun ignoreAllDuplicates(onDone: () -> Unit) {
         val currentId = activeFolderId.value.takeIf { it > 0L } ?: return
         viewModelScope.launch {
-            repository.ignoreAllDuplicates(currentId)
+            songRepository.ignoreAllDuplicates(currentId)
             onDone()
         }
     }
@@ -640,7 +463,7 @@ class HomeViewModel(
     fun keepPendingRemovalVideo(bvid: String, onDone: () -> Unit = {}) {
         val currentId = activeFolderId.value.takeIf { it > 0L } ?: return
         viewModelScope.launch {
-            repository.keepPendingRemovalVideo(currentId, bvid)
+            songRepository.keepPendingRemovalVideo(currentId, bvid)
             onDone()
         }
     }
@@ -648,7 +471,7 @@ class HomeViewModel(
     fun keepAllPendingRemovalVideos(onDone: () -> Unit = {}) {
         val currentId = activeFolderId.value.takeIf { it > 0L } ?: return
         viewModelScope.launch {
-            repository.keepAllPendingRemovalVideos(currentId)
+            songRepository.keepAllPendingRemovalVideos(currentId)
             onDone()
         }
     }
@@ -661,46 +484,29 @@ class HomeViewModel(
         val currentId = activeFolderId.value.takeIf { it > 0L } ?: return
         viewModelScope.launch {
             val shouldRemoveRemote = removeFromRemote && canModifyActiveRemoteFolder.value
-            repository.removePendingRemovalVideo(currentId, bvid)
+            songRepository.removePendingRemovalVideo(currentId, bvid)
             val remoteResult = if (shouldRemoveRemote) {
-                repository.removeVideosFromRemoteFavorite(currentId, listOf(bvid))
+                folderRepository.removeVideosFromRemoteFavorite(currentId, listOf(bvid))
             } else null
             onDone("已移除并屏蔽该视频${formatRemoteDealSuffix(remoteResult)}")
         }
     }
 
-    private fun formatRemoteDealSuffix(result: RemoteFavDealResult?): String {
-        if (result == null) return ""
-        return when {
-            result.authExpired -> "；移出Bilibili失败：登录已过期，请重新扫码"
-            result.failedCount > 0 && result.succeededCount > 0 ->
-                "；已移出Bilibili ${result.succeededCount} 个，失败 ${result.failedCount} 个"
-            result.failedCount > 0 ->
-                "；移出Bilibili失败：${result.errorMessage ?: "请稍后重试"}"
-            result.succeededCount > 0 && result.skippedMultiPartCount > 0 ->
-                "，已移出Bilibili ${result.succeededCount} 个视频（跳过 ${result.skippedMultiPartCount} 个多P视频）"
-            result.succeededCount > 1 ->
-                "，已同步移出Bilibili收藏夹 (${result.succeededCount} 个视频)"
-            result.succeededCount == 1 ->
-                "，已同步移出Bilibili收藏夹"
-            result.skippedMultiPartCount > 0 ->
-                "（该视频含其他分P，未移出Bilibili原收藏夹）"
-            else -> ""
-        }
-    }
+    private fun formatRemoteDealSuffix(result: RemoteFavDealResult?): String =
+        SongActionDelegate.formatRemoteDealSuffix(result)
 
     fun confirmKeepAllPendingItems(onDone: () -> Unit = {}) {
         val currentId = activeFolderId.value.takeIf { it > 0L } ?: return
         viewModelScope.launch {
-            repository.keepAllPendingRemovalVideos(currentId)
-            repository.ignoreAllDuplicates(currentId)
+            songRepository.keepAllPendingRemovalVideos(currentId)
+            songRepository.ignoreAllDuplicates(currentId)
             onDone()
         }
     }
 
     fun restoreTrashSong(songId: Long, onDone: () -> Unit = {}) {
         viewModelScope.launch {
-            repository.restoreTrashSong(songId)
+            songRepository.restoreTrashSong(songId)
             onDone()
         }
     }
@@ -708,14 +514,14 @@ class HomeViewModel(
     fun restoreAllTrashSongs(onDone: () -> Unit = {}) {
         val currentId = activeFolderId.value.takeIf { it > 0L } ?: return
         viewModelScope.launch {
-            repository.restoreAllTrashSongs(currentId)
+            songRepository.restoreAllTrashSongs(currentId)
             onDone()
         }
     }
 
     fun allowResyncTrashSong(songId: Long, onDone: () -> Unit = {}) {
         viewModelScope.launch {
-            repository.allowResyncTrashSong(songId)
+            songRepository.allowResyncTrashSong(songId)
             onDone()
         }
     }
@@ -723,7 +529,7 @@ class HomeViewModel(
     fun allowResyncAllTrashSongs(onDone: () -> Unit = {}) {
         val currentId = activeFolderId.value.takeIf { it > 0L } ?: return
         viewModelScope.launch {
-            repository.allowResyncAllTrashSongs(currentId)
+            songRepository.allowResyncAllTrashSongs(currentId)
             onDone()
         }
     }

@@ -36,12 +36,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import com.karanavi.app.data.db.dao.CategoryWithCount
 import com.karanavi.app.data.db.model.SongItem
+import com.karanavi.app.ui.common.LocalTabChromeController
 import com.karanavi.app.ui.components.AddToPlaylistSheet
 import com.karanavi.app.ui.components.DeleteSongConfirmDialog
 import com.karanavi.app.ui.components.EmptyStateView
 import com.karanavi.app.ui.components.SongEditSheet
 import com.karanavi.app.ui.components.SongListContent
 import com.karanavi.app.ui.util.BiliPlayerLauncher
+import com.karanavi.app.ui.util.LocalSongPlaybackLauncher
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -52,7 +54,13 @@ fun HistoryScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val playbackLauncher = LocalSongPlaybackLauncher.current
+    val tabChrome = LocalTabChromeController.current
     val historySongs by viewModel.historySongs.collectAsStateWithLifecycle()
+
+    LaunchedEffect(tabChrome, listState) {
+        tabChrome?.reportActiveListState(listState)
+    }
 
     var showClearConfirm by remember { mutableStateOf(false) }
     var editingSong by remember { mutableStateOf<SongItem?>(null) }
@@ -130,7 +138,8 @@ fun HistoryScreen(
                 songs = historySongs,
                 onPlaySong = { song, pageNum ->
                     viewModel.recordPlay(song.id)
-                    BiliPlayerLauncher.openSong(context, song, pageNum)
+                    playbackLauncher?.openSong(context, song, pageNum)
+                        ?: BiliPlayerLauncher.openInBilibiliClient(context, song, pageNum)
                 },
                 onStarClick = viewModel::toggleStarred,
                 onEditClick = { editingSong = it },

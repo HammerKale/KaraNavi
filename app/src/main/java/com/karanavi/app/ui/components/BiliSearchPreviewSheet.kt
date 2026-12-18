@@ -57,8 +57,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.karanavi.app.cast.PlayTargetMode
-import com.karanavi.app.data.api.BiliSearchVideoItem
+import com.karanavi.app.domain.model.PlayTargetMode
+import com.karanavi.app.domain.model.BiliSearchVideoItem
 import com.karanavi.app.data.db.dao.FolderWithStats
 import com.karanavi.app.data.db.model.SongItem
 import com.karanavi.app.data.repository.BiliVideoPreviewData

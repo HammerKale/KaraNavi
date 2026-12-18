@@ -10,6 +10,7 @@ import java.io.InterruptedIOException
  * 从而保持上层协程并发与 HTTP Keep-Alive 吞吐；同时按登录态自适应限流并在触发 412/429 时自动退避重试一次。
  */
 class RateLimitInterceptor(
+    private val sessionStore: BiliSessionStore,
     private val loggedInIntervalMs: Long = 165L,
     private val guestIntervalMs: Long = 260L
 ) : Interceptor {
@@ -19,7 +20,7 @@ class RateLimitInterceptor(
     private var lastPenaltyAppliedMs = 0L
 
     private fun acquireSlotDelayMs(): Long {
-        val baseInterval = if (ApiClient.cookieHeader.isNotBlank()) {
+        val baseInterval = if (sessionStore.isLoggedIn) {
             loggedInIntervalMs
         } else {
             guestIntervalMs
@@ -82,15 +83,7 @@ class RateLimitInterceptor(
             header("Referer", "https://www.bilibili.com/")
         }
         if (originalRequest.header("Cookie").isNullOrBlank()) {
-            val cookie = ApiClient.cookieHeader.trim()
-            val buvid3 = ApiClient.buvid3Header.trim()
-            val effectiveCookie = when {
-                cookie.isNotEmpty() && buvid3.isNotEmpty() && !cookie.contains("buvid3=", ignoreCase = true) ->
-                    "$cookie; buvid3=$buvid3"
-                cookie.isNotEmpty() -> cookie
-                buvid3.isNotEmpty() -> "buvid3=$buvid3"
-                else -> ""
-            }
+            val effectiveCookie = sessionStore.effectiveCookieHeader()
             if (effectiveCookie.isNotEmpty()) {
                 header("Cookie", effectiveCookie)
             }

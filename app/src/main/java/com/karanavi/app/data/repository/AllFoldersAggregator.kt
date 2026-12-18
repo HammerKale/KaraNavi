@@ -1,4 +1,4 @@
-package com.karanavi.app.domain.dedup
+package com.karanavi.app.data.repository
 
 import com.karanavi.app.data.db.dao.CategoryWithCount
 import com.karanavi.app.data.db.entity.CategoryEntity

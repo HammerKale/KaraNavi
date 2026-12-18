@@ -62,11 +62,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.karanavi.app.data.api.model.FavFolderInfo
+import com.karanavi.app.domain.sync.RemoteFolderInfo
 import com.karanavi.app.data.db.dao.FolderWithStats
 import com.karanavi.app.data.repository.AccountFavFolder
-import com.karanavi.app.data.repository.FavoriteRepository
-import com.karanavi.app.data.repository.UserPreferencesRepository
+import com.karanavi.app.data.repository.AppPreferencesStore
+import com.karanavi.app.data.repository.FolderRepository
 import com.karanavi.app.ui.common.AccountFoldersUiState
 import com.karanavi.app.ui.common.FolderPreviewUiState
 import java.text.SimpleDateFormat
@@ -87,8 +87,8 @@ fun resolveActiveFolderDisplayTitle(
     activeFolderId: Long,
     folders: List<FolderWithStats>
 ): String = when {
-    folders.isEmpty() || activeFolderId == UserPreferencesRepository.NO_FOLDER_ID -> "添加收藏夹"
-    activeFolderId == UserPreferencesRepository.ALL_FOLDERS_ID && folders.size >= 2 -> "全部收藏夹"
+    folders.isEmpty() || activeFolderId == AppPreferencesStore.NO_FOLDER_ID -> "添加收藏夹"
+    activeFolderId == AppPreferencesStore.ALL_FOLDERS_ID && folders.size >= 2 -> "全部收藏夹"
     else -> folders.firstOrNull { it.mediaId == activeFolderId }?.title
         ?.ifBlank { "收藏夹ml$activeFolderId" }
         ?: "ml$activeFolderId"
@@ -108,7 +108,7 @@ fun FolderSwitcherBox(
     modifier: Modifier = Modifier
 ) {
     var showSheet by remember { mutableStateOf(false) }
-    val isAllFoldersSelected = activeFolderId == UserPreferencesRepository.ALL_FOLDERS_ID && folders.size >= 2
+    val isAllFoldersSelected = activeFolderId == AppPreferencesStore.ALL_FOLDERS_ID && folders.size >= 2
     val currentLabel = remember(activeFolderId, folders) {
         resolveActiveFolderDisplayTitle(activeFolderId, folders)
     }
@@ -236,7 +236,7 @@ fun FolderSwitcherBox(
                     ) {
                         if (folders.size >= 2) {
                             item(key = "all_folders_option", contentType = "all_folders") {
-                                val isAllSelected = activeFolderId == UserPreferencesRepository.ALL_FOLDERS_ID
+                                val isAllSelected = activeFolderId == AppPreferencesStore.ALL_FOLDERS_ID
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
                                     color = if (isAllSelected) {
@@ -254,7 +254,7 @@ fun FolderSwitcherBox(
                                         .clip(RoundedCornerShape(12.dp))
                                         .clickable {
                                             showSheet = false
-                                            onSelectFolder(UserPreferencesRepository.ALL_FOLDERS_ID)
+                                            onSelectFolder(AppPreferencesStore.ALL_FOLDERS_ID)
                                         }
                                 ) {
                                     Row(
@@ -422,8 +422,8 @@ fun AddFolderPreviewDialog(
     onLoadAccountFolders: (forceRefresh: Boolean) -> Unit = {},
     onFetchPreview: (String) -> Unit,
     onResetPreview: () -> Unit,
-    onConfirmAdd: (FavFolderInfo) -> Unit,
-    onConfirmAddMultiple: (List<FavFolderInfo>) -> Unit = { list -> list.firstOrNull()?.let(onConfirmAdd) },
+    onConfirmAdd: (RemoteFolderInfo) -> Unit,
+    onConfirmAddMultiple: (List<RemoteFolderInfo>) -> Unit = { list -> list.firstOrNull()?.let(onConfirmAdd) },
     onDismiss: () -> Unit
 ) {
     // 已登录时默认展示「从我的账号」，未登录时默认展示「粘贴链接/编号」
@@ -431,7 +431,7 @@ fun AddFolderPreviewDialog(
     var inputText by remember { mutableStateOf("") }
     var selectedAccountFolderIds by remember { mutableStateOf(emptySet<Long>()) }
 
-    val parsedId = remember(inputText) { FavoriteRepository.parseMediaId(inputText) }
+    val parsedId = remember(inputText) { FolderRepository.parseMediaId(inputText) }
     val preview = previewState.preview
     val alreadyExists = preview != null && existingFolderIds.contains(preview.id)
 
@@ -551,25 +551,49 @@ fun AddFolderPreviewDialog(
                         ) {
                             Column(
                                 modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = preview.title.ifBlank { "收藏夹ml${preview.id}" },
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "创建者: ${preview.upper?.name?.ifBlank { "未知" } ?: "未知"}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = "ml${preview.id} · 远端内容数: ${preview.mediaCount}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    BiliCoverImage(
+                                        url = preview.cover,
+                                        contentDescription = "收藏夹封面",
+                                        widthPx = BiliCoverSize.THUMBNAIL_W,
+                                        heightPx = BiliCoverSize.THUMBNAIL_H,
+                                        placeholderIconSize = 22.dp,
+                                        modifier = Modifier
+                                            .size(width = 88.dp, height = 56.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = preview.title.ifBlank { "收藏夹ml${preview.id}" },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "创建者: ${preview.upper?.name?.ifBlank { "未知" } ?: "未知"}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "ml${preview.id} · 视频数: ${preview.mediaCount}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                                 if (alreadyExists) {
-                                    Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = "该收藏夹已在列表中，确认后将更新信息并同步",
                                         style = MaterialTheme.typography.labelSmall,
@@ -588,7 +612,7 @@ fun AddFolderPreviewDialog(
                     onClick = {
                         val picked = allAccountFolders
                             .filter { selectedAccountFolderIds.contains(it.id) }
-                            .map { it.toFavFolderInfo() }
+                            .map { it.toRemoteFolderInfo() }
                         if (picked.isNotEmpty()) {
                             onConfirmAddMultiple(picked)
                         }
@@ -625,7 +649,7 @@ fun PostLoginFolderImportDialog(
     accountFoldersState: AccountFoldersUiState,
     existingFolderIds: Set<Long>,
     onLoadAccountFolders: (forceRefresh: Boolean) -> Unit,
-    onConfirmImport: (List<FavFolderInfo>) -> Unit,
+    onConfirmImport: (List<RemoteFolderInfo>) -> Unit,
     onDismiss: () -> Unit
 ) {
     var selectedIds by remember { mutableStateOf(emptySet<Long>()) }
@@ -663,7 +687,7 @@ fun PostLoginFolderImportDialog(
                 onClick = {
                     val picked = allAccountFolders
                         .filter { it.id in selectedIds }
-                        .map { it.toFavFolderInfo() }
+                        .map { it.toRemoteFolderInfo() }
                     if (picked.isNotEmpty()) {
                         onConfirmImport(picked)
                     }
@@ -1022,8 +1046,8 @@ fun FolderManagementDialogHost(
     onLoadAccountFolders: (forceRefresh: Boolean) -> Unit = {},
     onFetchPreview: (String) -> Unit,
     onResetPreview: () -> Unit,
-    onConfirmAddFolder: (FavFolderInfo) -> Unit,
-    onConfirmAddFolders: (List<FavFolderInfo>) -> Unit = { list -> list.firstOrNull()?.let(onConfirmAddFolder) },
+    onConfirmAddFolder: (RemoteFolderInfo) -> Unit,
+    onConfirmAddFolders: (List<RemoteFolderInfo>) -> Unit = { list -> list.firstOrNull()?.let(onConfirmAddFolder) },
     onDeleteFolder: (FolderWithStats, deletePlaylistsAndHistory: Boolean) -> Unit,
     onDismissAdd: () -> Unit,
     onDismissDelete: () -> Unit

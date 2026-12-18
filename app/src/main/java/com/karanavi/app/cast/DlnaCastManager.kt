@@ -4,9 +4,13 @@ import android.content.Context
 import android.net.wifi.WifiManager
 import androidx.compose.runtime.Immutable
 import com.karanavi.app.data.api.ApiClient
+import com.karanavi.app.data.api.BilibiliApi
 import com.karanavi.app.data.api.BiliPlayUrlResolver
 import com.karanavi.app.data.db.model.SongItem
-import com.karanavi.app.data.repository.UserPreferencesRepository
+import com.karanavi.app.domain.model.CastPreferencesStore
+import com.karanavi.app.domain.model.CastQualityPreference
+import com.karanavi.app.domain.model.DlnaDevice
+import com.karanavi.app.domain.model.PlayTargetMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -46,33 +50,6 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
-
-@Immutable
-data class DlnaDevice(
-    val udn: String,
-    val friendlyName: String,
-    val locationUrl: String,
-    val avTransportControlUrl: String
-)
-
-enum class PlayTargetMode(val label: String) {
-    DLNA_CAST("DLNA投屏"),
-    BILIBILI_CLIENT("跳转Bilibili")
-}
-
-enum class CastQualityPreference(val label: String, val targetQn: Int) {
-    AUTO("自动", 80),
-    Q_720P("720P", 64),
-    Q_360P("360P", 16);
-
-    companion object {
-        fun fromStoredName(raw: String?): CastQualityPreference = when (raw) {
-            "Q_1080P" -> AUTO
-            "Q_480P" -> Q_360P
-            else -> entries.firstOrNull { it.name == raw } ?: AUTO
-        }
-    }
-}
 
 @Immutable
 data class CastUiState(
@@ -440,7 +417,11 @@ object DlnaProtocolHelper {
 
 class DlnaCastManager(
     private val context: Context,
-    private val preferencesRepository: UserPreferencesRepository
+    private val preferencesStore: CastPreferencesStore,
+    private val bilibiliApi: BilibiliApi,
+    private val playUrlResolver: BiliPlayUrlResolver,
+    private val isLoggedInProvider: () -> Boolean = { false },
+    private val onPossibleAuthDowngrade: (suspend () -> Unit)? = null
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var scanJob: Job? = null
@@ -457,19 +438,19 @@ class DlnaCastManager(
     }
 
     private val _castState = MutableStateFlow(
-        CastUiState(selectedDevice = preferencesRepository.savedDlnaDevice.value)
+        CastUiState(selectedDevice = preferencesStore.savedDlnaDevice.value)
     )
     val castState: StateFlow<CastUiState> = _castState.asStateFlow()
 
-    val playTargetMode: StateFlow<PlayTargetMode> = preferencesRepository.playTargetMode
-    val castQualityPreference: StateFlow<CastQualityPreference> = preferencesRepository.castQualityPreference
+    val playTargetMode: StateFlow<PlayTargetMode> = preferencesStore.playTargetMode
+    val castQualityPreference: StateFlow<CastQualityPreference> = preferencesStore.castQualityPreference
 
     fun setPlayTargetMode(mode: PlayTargetMode) {
-        preferencesRepository.setPlayTargetMode(mode)
+        preferencesStore.setPlayTargetMode(mode)
     }
 
     fun setCastQualityPreference(pref: CastQualityPreference) {
-        preferencesRepository.setCastQualityPreference(pref)
+        preferencesStore.setCastQualityPreference(pref)
     }
 
     fun openDevicePicker(autoScan: Boolean = true) {
@@ -497,7 +478,7 @@ class DlnaCastManager(
     }
 
     fun selectDevice(device: DlnaDevice?) {
-        preferencesRepository.setSavedDlnaDevice(device)
+        preferencesStore.setSavedDlnaDevice(device)
         val pendingSong = _castState.value.pendingSong
         val pendingPage = _castState.value.pendingPageNum
         _castState.update {
@@ -586,7 +567,7 @@ class DlnaCastManager(
     }
 
     fun requestCastSong(song: SongItem, pageNum: Int?) {
-        val currentDevice = _castState.value.selectedDevice ?: preferencesRepository.savedDlnaDevice.value
+        val currentDevice = _castState.value.selectedDevice ?: preferencesStore.savedDlnaDevice.value
         if (currentDevice == null) {
             _castState.update {
                 it.copy(
@@ -621,9 +602,9 @@ class DlnaCastManager(
                 )
             }
 
-            val qualityPref = preferencesRepository.castQualityPreference.value
-            val streamResult = BiliPlayUrlResolver.resolvePlayableStream(
-                api = ApiClient.bilibiliApi,
+            val qualityPref = preferencesStore.castQualityPreference.value
+            val streamResult = playUrlResolver.resolvePlayableStream(
+                api = bilibiliApi,
                 bvid = song.bvid,
                 pageNum = targetPage,
                 knownCid = matchedCid,
@@ -644,12 +625,12 @@ class DlnaCastManager(
             val resolvedStream = streamResult.getOrThrow()
 
             // 若用户已登录且偏好自动/720P，但实际降级到 360P 及以下低画质，后台静默复检登录态是否过期
-            if (preferencesRepository.biliCookie.value.isNotBlank() &&
+            if (isLoggedInProvider() &&
                 qualityPref.targetQn >= 64 &&
                 resolvedStream.quality in 1..16
             ) {
                 scope.launch {
-                    preferencesRepository.verifyBiliLoginSilently(force = true)
+                    onPossibleAuthDowngrade?.invoke()
                 }
             }
 
