@@ -1,11 +1,13 @@
 package com.karanavi.app.ui.screen.home
 
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,7 +42,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,8 +60,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.karanavi.app.data.db.dao.FolderWithStats
@@ -352,133 +357,241 @@ internal fun FilterChipStrip(
     val isCustomSort = sortState.option != SongSortOption.FAVORITE_ORDER ||
         sortState.ascending != SongSortOption.FAVORITE_ORDER.defaultAscending
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        QuickFilter.entries.forEach { filter ->
-            FilterChip(
-                selected = selectedFilter == filter,
-                onClick = { onFilterSelected(filter) },
-                label = { Text(filter.title, style = MaterialTheme.typography.labelMedium) }
-            )
-        }
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val contentMinWidth = (maxWidth - 32.dp).coerceAtLeast(0.dp)
+        FilterChipRow(
+            minTotalWidth = contentMinWidth,
+            spacing = 8.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+        ) {
+            QuickFilter.entries.forEach { filter ->
+                HomeFilterChip(
+                    selected = selectedFilter == filter,
+                    onClick = { onFilterSelected(filter) },
+                    label = filter.title
+                )
+            }
 
-        Box {
-            FilterChip(
-                selected = selectedLanguage != null,
-                onClick = { showLanguageMenu = true },
-                label = {
-                    Text(
-                        text = selectedLanguage?.label ?: "语种",
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                },
-                trailingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.ArrowDropDown,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            )
-            DropdownMenu(
-                expanded = showLanguageMenu,
-                onDismissRequest = { showLanguageMenu = false }
-            ) {
-                DropdownMenuItem(
-                    text = { Text("全部语种") },
-                    onClick = {
-                        onLanguageSelected(null)
-                        showLanguageMenu = false
+            Box(propagateMinConstraints = true) {
+                HomeFilterChip(
+                    selected = selectedLanguage != null,
+                    onClick = { showLanguageMenu = true },
+                    label = selectedLanguage?.label ?: "语种",
+                    trailingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowDropDown,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 )
-                SongLanguage.displayOrder.forEach { lang ->
+                DropdownMenu(
+                    expanded = showLanguageMenu,
+                    onDismissRequest = { showLanguageMenu = false }
+                ) {
                     DropdownMenuItem(
-                        text = { Text(lang.label) },
+                        text = { Text("全部语种") },
                         onClick = {
-                            onLanguageSelected(lang)
+                            onLanguageSelected(null)
                             showLanguageMenu = false
                         }
                     )
+                    SongLanguage.displayOrder.forEach { lang ->
+                        DropdownMenuItem(
+                            text = { Text(lang.label) },
+                            onClick = {
+                                onLanguageSelected(lang)
+                                showLanguageMenu = false
+                            }
+                        )
+                    }
+                }
+            }
+
+            Box(propagateMinConstraints = true) {
+                HomeFilterChip(
+                    selected = isCustomSort,
+                    onClick = { showSortMenu = true },
+                    label = if (isCustomSort) sortState.option.chipTitle else "排序",
+                    trailingIcon = {
+                        Box(
+                            modifier = Modifier.size(18.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isCustomSort) {
+                                Icon(
+                                    imageVector = if (sortState.ascending) {
+                                        Icons.Rounded.ArrowUpward
+                                    } else {
+                                        Icons.Rounded.ArrowDownward
+                                    },
+                                    contentDescription = if (sortState.ascending) "正序" else "倒序",
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.ArrowDropDown,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                )
+                DropdownMenu(
+                    expanded = showSortMenu,
+                    onDismissRequest = { showSortMenu = false }
+                ) {
+                    SongSortOption.entries.forEach { option ->
+                        val isSelected = sortState.option == option
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = option.title,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                            },
+                            trailingIcon = if (isSelected) {
+                                {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = if (sortState.ascending) "正序" else "倒序",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Icon(
+                                            imageVector = if (sortState.ascending) {
+                                                Icons.Rounded.ArrowUpward
+                                            } else {
+                                                Icons.Rounded.ArrowDownward
+                                            },
+                                            contentDescription = if (sortState.ascending) "正序" else "倒序",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                }
+                            } else null,
+                            onClick = {
+                                onSortOptionSelected(option)
+                                showSortMenu = false
+                            }
+                        )
+                    }
                 }
             }
         }
+    }
+}
 
-        Box {
-            FilterChip(
-                selected = isCustomSort,
-                onClick = { showSortMenu = true },
-                label = {
-                    Text(
-                        text = if (isCustomSort) {
-                            "${sortState.option.title}${if (sortState.ascending) "↑" else "↓"}"
-                        } else {
-                            "排序"
-                        },
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                },
-                trailingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.ArrowDropDown,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+@Composable
+private fun HomeFilterChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: String,
+    trailingIcon: (@Composable () -> Unit)? = null
+) {
+    val containerColor = if (selected) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        Color.Transparent
+    }
+    val contentColor = if (selected) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val border = if (selected) {
+        null
+    } else {
+        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    }
+
+    Surface(
+        selected = selected,
+        onClick = onClick,
+        shape = FilterChipDefaults.shape,
+        color = containerColor,
+        contentColor = contentColor,
+        border = border,
+        modifier = Modifier
+            .widthIn(min = 48.dp)
+            .height(FilterChipDefaults.Height)
+    ) {
+        Row(
+            modifier = Modifier.padding(
+                start = if (trailingIcon != null) 10.dp else 12.dp,
+                end = if (trailingIcon != null) 6.dp else 12.dp
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                softWrap = false
             )
-            DropdownMenu(
-                expanded = showSortMenu,
-                onDismissRequest = { showSortMenu = false }
-            ) {
-                SongSortOption.entries.forEach { option ->
-                    val isSelected = sortState.option == option
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = option.title,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (isSelected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                }
-                            )
-                        },
-                        trailingIcon = if (isSelected) {
-                            {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Text(
-                                        text = if (sortState.ascending) "正序" else "倒序",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    Icon(
-                                        imageVector = if (sortState.ascending) {
-                                            Icons.Rounded.ArrowUpward
-                                        } else {
-                                            Icons.Rounded.ArrowDownward
-                                        },
-                                        contentDescription = if (sortState.ascending) "正序" else "倒序",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                            }
-                        } else null,
-                        onClick = {
-                            onSortOptionSelected(option)
-                            showSortMenu = false
-                        }
-                    )
-                }
+            trailingIcon?.invoke()
+        }
+    }
+}
+
+@Composable
+private fun FilterChipRow(
+    minTotalWidth: Dp,
+    spacing: Dp = 8.dp,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val count = measurables.size
+        if (count == 0) {
+            return@Layout layout(constraints.minWidth, 0) {}
+        }
+        val spacingPx = spacing.roundToPx()
+        val totalSpacing = spacingPx * (count - 1)
+        val targetWidth = maxOf(constraints.minWidth, minTotalWidth.roundToPx())
+        val heightHint = FilterChipDefaults.Height.roundToPx()
+
+        val intrinsicWidths = IntArray(count) { i ->
+            measurables[i].maxIntrinsicWidth(heightHint)
+        }
+        val naturalTotal = intrinsicWidths.sum() + totalSpacing
+
+        val extraTotal = (targetWidth - naturalTotal).coerceAtLeast(0)
+        val baseExtra = extraTotal / count
+        val remainder = extraTotal % count
+
+        val placeables = measurables.mapIndexed { index, measurable ->
+            val targetChildWidth = intrinsicWidths[index] + baseExtra + if (index < remainder) 1 else 0
+            val childConstraints = if (extraTotal > 0) {
+                constraints.copy(minWidth = targetChildWidth, maxWidth = targetChildWidth)
+            } else {
+                constraints.copy(minWidth = 0)
+            }
+            measurable.measure(childConstraints)
+        }
+
+        val layoutWidth = placeables.sumOf { it.width } + totalSpacing
+        val layoutHeight = placeables.maxOf { it.height }
+        layout(layoutWidth, layoutHeight) {
+            var x = 0
+            placeables.forEach { placeable ->
+                val y = (layoutHeight - placeable.height) / 2
+                placeable.placeRelative(x, y)
+                x += placeable.width + spacingPx
             }
         }
     }

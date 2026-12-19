@@ -656,6 +656,16 @@ class DomainAndFilterTest {
         assertEquals(listOf(1L, 2L, 3L, 4L, 5L, 6L), catAsc)
         val catDesc = HomeViewModel.sortSongs(all, all, categories, SongSortState(SongSortOption.CATEGORY, ascending = false)).map { it.id }
         assertEquals(listOf(5L, 2L, 3L, 4L, 1L, 6L), catDesc)
+
+        // 5. 排序项下拉全称与主界面筛选栏简称映射
+        assertEquals("收藏顺序", SongSortOption.FAVORITE_ORDER.title)
+        assertEquals("默认", SongSortOption.FAVORITE_ORDER.chipTitle)
+        assertEquals("歌曲名", SongSortOption.SONG_NAME.title)
+        assertEquals("曲名", SongSortOption.SONG_NAME.chipTitle)
+        assertEquals("分类名", SongSortOption.CATEGORY.title)
+        assertEquals("分类", SongSortOption.CATEGORY.chipTitle)
+        assertEquals("时长", SongSortOption.DURATION.title)
+        assertEquals("时长", SongSortOption.DURATION.chipTitle)
     }
 
     private fun sampleSongItem(

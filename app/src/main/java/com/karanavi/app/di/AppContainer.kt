@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.karanavi.app.cast.DlnaCastManager
 import com.karanavi.app.data.api.ApiClient
+import com.karanavi.app.data.api.AppUpdateChecker
 import com.karanavi.app.data.api.BiliFavoriteRemoteGateway
 import com.karanavi.app.data.api.BiliPassportClient
 import com.karanavi.app.data.api.BiliPlayUrlResolver
@@ -13,12 +14,12 @@ import com.karanavi.app.data.api.BiliSessionStore
 import com.karanavi.app.data.api.BilibiliApi
 import com.karanavi.app.data.api.ai.AiBatchCleaner
 import com.karanavi.app.data.api.ai.OpenAiCompatibleClient
-import com.karanavi.app.data.assets.AndroidIdolmasterCatalog
 import com.karanavi.app.data.db.AppDatabase
 import com.karanavi.app.data.repository.AppPreferencesStore
 import com.karanavi.app.data.repository.BiliAuthRepository
 import com.karanavi.app.data.repository.BiliDiscoveryRepository
 import com.karanavi.app.data.repository.CategoryRepository
+import com.karanavi.app.data.repository.CustomCatalogRepository
 import com.karanavi.app.data.repository.FolderRepository
 import com.karanavi.app.data.repository.LibraryAiCleanManager
 import com.karanavi.app.data.repository.LibraryBackupManager
@@ -27,6 +28,7 @@ import com.karanavi.app.data.repository.PlayHistoryRepository
 import com.karanavi.app.data.repository.PlaylistRepository
 import com.karanavi.app.data.repository.SongRepository
 import com.karanavi.app.data.repository.SyncStateHolder
+import com.karanavi.app.domain.model.AppUpdateGateway
 import com.karanavi.app.domain.sync.AiSongCleanerGateway
 import com.karanavi.app.domain.sync.FavoriteRemoteGateway
 import com.karanavi.app.service.AndroidSyncScheduler
@@ -95,6 +97,17 @@ class AppContainer(
     val aiSongCleanerGateway: AiSongCleanerGateway
         get() = aiBatchCleaner
 
+    val appUpdateGateway: AppUpdateGateway by lazy {
+        AppUpdateChecker(
+            baseOkHttpClient = ApiClient.baseOkHttpClient,
+            json = ApiClient.sharedJson
+        )
+    }
+
+    val customCatalogRepository: CustomCatalogRepository by lazy {
+        CustomCatalogRepository(appContext)
+    }
+
     val syncStateHolder: SyncStateHolder by lazy {
         SyncStateHolder()
     }
@@ -153,7 +166,7 @@ class AppContainer(
             folderRepository = folderRepository,
             songRepository = songRepository,
             categoryRepository = categoryRepository,
-            catalogProvider = { AndroidIdolmasterCatalog.getOrLoad(appContext) },
+            catalogProvider = { customCatalogRepository.getMergedCatalog() },
             onPossibleAuthError = { authRepository.verifyBiliLoginSilently(force = true) }
         )
     }
@@ -165,7 +178,7 @@ class AppContainer(
             sessionStore = biliSessionStore,
             searchClient = biliSearchClient,
             syncOrchestrator = syncOrchestrator,
-            catalogProvider = { AndroidIdolmasterCatalog.getOrLoad(appContext) },
+            catalogProvider = { customCatalogRepository.getMergedCatalog() },
             onCookieExpired = { authRepository.markCookieExpired(true) }
         )
     }
@@ -178,7 +191,7 @@ class AppContainer(
             categoryRepository = categoryRepository,
             openAiClient = openAiClient,
             aiBatchCleaner = aiBatchCleaner,
-            catalogProvider = { AndroidIdolmasterCatalog.getOrLoad(appContext) }
+            catalogProvider = { customCatalogRepository.getMergedCatalog() }
         )
     }
 
@@ -255,6 +268,8 @@ class AppContainer(
                             songRepository = songRepository,
                             aiCleanManager = aiCleanManager,
                             backupManager = backupManager,
+                            customCatalogRepository = customCatalogRepository,
+                            appUpdateGateway = appUpdateGateway,
                             preferencesStore = preferencesStore,
                             authRepository = authRepository,
                             syncScheduler = syncScheduler

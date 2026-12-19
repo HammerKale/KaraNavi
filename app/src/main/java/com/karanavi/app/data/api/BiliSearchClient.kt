@@ -11,9 +11,9 @@ typealias BiliSearchVideoItem = com.karanavi.app.domain.model.BiliSearchVideoIte
 
 /**
  * B 站站内伴奏直搜客户端：
- * - 若用户输入已含伴奏/KTV 词缀则按原词直搜；
+ * - 若用户输入已含伴奏/KTV 词缀则按原词直搜（20 条）；
  * - 否则默认分别以「原词 + KTV」「原词 + 卡拉OK」「原词 + ニコカラ」并发三路 WBI 搜索，
- *   按轮询顺序去重合并并截取前 10 条，确保中/日/韩等伴奏稿件均衡召回。
+ *   每组关键词拉取 20 条，按轮询顺序去重合并并展示全部剩余结果，确保中/日/韩等伴奏稿件均衡召回。
  */
 class BiliSearchClient(
     private val playUrlResolver: BiliPlayUrlResolver
@@ -21,19 +21,20 @@ class BiliSearchClient(
     suspend fun searchKaraokeVideos(
         api: BilibiliApi,
         rawQuery: String,
-        limit: Int = 10
+        pageSizePerQuery: Int = DEFAULT_PAGE_SIZE_PER_QUERY,
+        limit: Int = Int.MAX_VALUE
     ): Result<List<BiliSearchVideoItem>> = withContext(Dispatchers.IO) {
         runCatching {
             val queries = buildSearchQueries(rawQuery)
             if (queries.isEmpty()) return@runCatching emptyList()
 
             playUrlResolver.ensureBuvid3(api)
-            val perQueryPageSize = if (queries.size == 1) limit.coerceAtLeast(10) else 6
+            val effectivePageSize = pageSizePerQuery.coerceIn(1, 50)
 
             val outcomes = coroutineScope {
                 queries.map { q ->
                     async {
-                        runCatching { fetchSingleSearch(api, q, pageSize = perQueryPageSize) }
+                        runCatching { fetchSingleSearch(api, q, pageSize = effectivePageSize) }
                     }
                 }.awaitAll()
             }
@@ -94,6 +95,8 @@ class BiliSearchClient(
     }
 
     companion object {
+    const val DEFAULT_PAGE_SIZE_PER_QUERY = 20
+
     private val htmlTagRegex = Regex("<[^>]+>")
     private val whitespaceRegex = Regex("\\s+")
     private val karaokeKeywordRegex = Regex(
@@ -149,11 +152,13 @@ class BiliSearchClient(
 
     fun mergeAndDedupeTop(
         resultLists: List<List<BiliSearchVideoItem>>,
-        limit: Int = 10
+        limit: Int = Int.MAX_VALUE
     ): List<BiliSearchVideoItem> {
         if (limit <= 0 || resultLists.isEmpty()) return emptyList()
-        val seenBvids = HashSet<String>(limit * 2)
-        val merged = ArrayList<BiliSearchVideoItem>(limit)
+        val totalApprox = resultLists.sumOf { it.size }.coerceAtMost(limit)
+        if (totalApprox <= 0) return emptyList()
+        val seenBvids = HashSet<String>((totalApprox * 2).coerceAtLeast(16))
+        val merged = ArrayList<BiliSearchVideoItem>(totalApprox)
         val maxLen = resultLists.maxOfOrNull { it.size } ?: 0
         for (rank in 0 until maxLen) {
             for (list in resultLists) {

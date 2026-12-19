@@ -41,6 +41,10 @@ class BiliAccountController(
 
     private var qrPollJob: Job? = null
 
+    fun clearFeedback() {
+        _accountFeedback.value = null
+    }
+
     fun verifyCurrentLoginSilently() {
         scope.launch {
             authRepository.verifyBiliLoginSilently(force = true)

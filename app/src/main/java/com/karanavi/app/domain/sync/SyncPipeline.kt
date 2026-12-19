@@ -700,20 +700,24 @@ object SyncPipeline {
                     tags = tags,
                     matchedIpPaths = prunedPaths
                 )
-                catalogMatch != null && !catalogMatch.isCover -> LanguageClassifier.classify(
-                    partTitle = item.partTitle,
-                    videoTitle = media.title,
-                    tags = tags,
-                    defaultLanguage = catalogMatch.language,
-                    matchedIpPaths = prunedPaths,
-                    cleanArtist = cleanArtist
-                )
+                catalogMatch != null && !catalogMatch.isCover -> if (catalogMatch.isCustom && !catalogMatch.language.isNullOrBlank()) {
+                    catalogMatch.language
+                } else {
+                    LanguageClassifier.classify(
+                        partTitle = item.partTitle,
+                        videoTitle = media.title,
+                        tags = tags,
+                        defaultLanguage = catalogMatch.language ?: SongLanguage.MANDARIN.label,
+                        matchedIpPaths = prunedPaths,
+                        cleanArtist = cleanArtist
+                    )
+                }
                 catalogMatch != null && catalogMatch.isCover -> SongLanguage.normalizeLabel(aiCleaned?.lang)
                     ?: LanguageClassifier.classify(
                         partTitle = item.partTitle,
                         videoTitle = media.title,
                         tags = tags,
-                        defaultLanguage = catalogMatch.language,
+                        defaultLanguage = catalogMatch.language ?: SongLanguage.MANDARIN.label,
                         matchedIpPaths = prunedPaths,
                         cleanArtist = cleanArtist
                     )

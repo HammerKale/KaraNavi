@@ -9,13 +9,17 @@ import com.karanavi.app.data.db.model.SongItem
 import com.karanavi.app.data.repository.AiConfig
 import com.karanavi.app.data.repository.AppPreferencesStore
 import com.karanavi.app.data.repository.BiliAuthRepository
+import com.karanavi.app.data.repository.CustomCatalogRepository
 import com.karanavi.app.data.repository.FolderRepository
 import com.karanavi.app.data.repository.LibraryAiCleanManager
 import com.karanavi.app.data.repository.LibraryBackupManager
 import com.karanavi.app.data.repository.ManualLlmPromptSummary
 import com.karanavi.app.data.repository.NamedBackupFile
 import com.karanavi.app.data.repository.SongRepository
+import com.karanavi.app.domain.model.AppReleaseInfo
+import com.karanavi.app.domain.model.AppUpdateGateway
 import com.karanavi.app.domain.model.CastQualityPreference
+import com.karanavi.app.domain.model.CustomCatalogInfo
 import com.karanavi.app.domain.model.DlnaDevice
 import com.karanavi.app.domain.model.PlayTargetMode
 import com.karanavi.app.domain.model.ThemeMode
@@ -24,7 +28,12 @@ import com.karanavi.app.ui.common.FolderActionDelegate
 import com.karanavi.app.ui.common.FolderPreviewUiState
 import com.karanavi.app.ui.common.SyncScheduler
 import com.karanavi.app.ui.components.QrLoginUiState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Immutable
 data class AiPreset(
@@ -45,6 +54,8 @@ class SettingsViewModel(
     songRepository: SongRepository,
     aiCleanManager: LibraryAiCleanManager,
     backupManager: LibraryBackupManager,
+    private val customCatalogRepository: CustomCatalogRepository,
+    private val appUpdateGateway: AppUpdateGateway,
     private val preferencesStore: AppPreferencesStore,
     authRepository: BiliAuthRepository,
     private val syncScheduler: SyncScheduler
@@ -111,6 +122,24 @@ class SettingsViewModel(
     val trashFolderTarget: StateFlow<FolderWithStats?> = backupController.trashFolderTarget
     val trashSongsForTarget: StateFlow<List<SongItem>> = backupController.trashSongsForTarget
 
+    val customCatalogs: StateFlow<List<CustomCatalogInfo>> = customCatalogRepository.customCatalogs
+    val builtInCatalogCount: StateFlow<Int> = customCatalogRepository.builtInSongCount
+
+    private val _isImportingCatalog = MutableStateFlow(false)
+    val isImportingCatalog: StateFlow<Boolean> = _isImportingCatalog.asStateFlow()
+
+    private val _catalogFeedback = MutableStateFlow<TestFeedback?>(null)
+    val catalogFeedback: StateFlow<TestFeedback?> = _catalogFeedback.asStateFlow()
+
+    private val _isCheckingUpdate = MutableStateFlow(false)
+    val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
+
+    private val _updateFeedback = MutableStateFlow<TestFeedback?>(null)
+    val updateFeedback: StateFlow<TestFeedback?> = _updateFeedback.asStateFlow()
+
+    private val _availableUpdateRelease = MutableStateFlow<AppReleaseInfo?>(null)
+    val availableUpdateRelease: StateFlow<AppReleaseInfo?> = _availableUpdateRelease.asStateFlow()
+
     fun selectFolder(folderId: Long) = folderDelegate.selectFolder(folderId)
     fun fetchFolderPreview(input: String) = folderDelegate.fetchPreview(input)
     fun resetFolderPreview() = folderDelegate.resetPreview()
@@ -173,6 +202,123 @@ class SettingsViewModel(
     fun importBackupFiles(jsonTexts: List<String>) = backupController.importBackupFiles(jsonTexts)
     fun importBackupStreams(fileCount: Int, readJsonTextAt: suspend (Int) -> String) =
         backupController.importBackupStreams(fileCount, readJsonTextAt)
+
+    fun ensureBuiltInCatalogLoaded() {
+        viewModelScope.launch {
+            customCatalogRepository.ensureBuiltInCountLoaded()
+        }
+    }
+
+    fun getCustomCatalogTemplateCsv(): String = customCatalogRepository.getTemplateCsvWithBom()
+
+    fun setCatalogFeedback(feedback: TestFeedback?) {
+        _catalogFeedback.value = feedback
+    }
+
+    fun importCustomCatalogCsvStreams(
+        fileCount: Int,
+        readEntryAt: suspend (Int) -> Pair<String, ByteArray>
+    ) {
+        if (fileCount <= 0 || _isImportingCatalog.value) return
+        viewModelScope.launch {
+            _isImportingCatalog.value = true
+            _catalogFeedback.value = null
+            var importedFiles = 0
+            var totalSongs = 0
+            val errors = mutableListOf<String>()
+            try {
+                for (idx in 0 until fileCount) {
+                    val outcome = withContext(Dispatchers.IO) {
+                        runCatching { readEntryAt(idx) }.fold(
+                            onSuccess = { (name, bytes) ->
+                                customCatalogRepository.importCsvBytes(name, bytes)
+                            },
+                            onFailure = { Result.failure(it) }
+                        )
+                    }
+                    outcome.onSuccess { info ->
+                        importedFiles++
+                        totalSongs += info.songCount
+                    }.onFailure { err ->
+                        errors.add(err.message ?: "CSV 解析失败")
+                    }
+                }
+                _catalogFeedback.value = when {
+                    importedFiles > 0 && errors.isEmpty() -> TestFeedback(
+                        isSuccess = true,
+                        message = "已导入 $importedFiles 个曲库（共 $totalSongs 首），同步或点击「重新清洗本地曲库」后生效"
+                    )
+                    importedFiles > 0 -> TestFeedback(
+                        isSuccess = false,
+                        isWarning = true,
+                        message = "部分成功：已导入 $importedFiles 个曲库（$totalSongs 首），${errors.size} 个失败：${errors.first()}"
+                    )
+                    else -> TestFeedback(
+                        isSuccess = false,
+                        message = "导入失败：${errors.firstOrNull() ?: "未读取到有效 CSV 内容"}"
+                    )
+                }
+            } finally {
+                _isImportingCatalog.value = false
+            }
+        }
+    }
+
+    fun deleteCustomCatalog(id: String, displayName: String) {
+        viewModelScope.launch {
+            customCatalogRepository.deleteCatalog(id)
+                .onSuccess {
+                    _catalogFeedback.value = TestFeedback(
+                        isSuccess = true,
+                        message = "已移除自定义曲库「$displayName」"
+                    )
+                }
+                .onFailure { err ->
+                    _catalogFeedback.value = TestFeedback(
+                        isSuccess = false,
+                        message = "移除失败：${err.message ?: "请重试"}"
+                    )
+                }
+        }
+    }
+
+    fun checkForUpdates(currentVersion: String) {
+        if (_isCheckingUpdate.value) return
+        viewModelScope.launch {
+            _isCheckingUpdate.value = true
+            _updateFeedback.value = null
+            appUpdateGateway.checkLatestRelease(currentVersion)
+                .onSuccess { result ->
+                    if (result.hasUpdate) {
+                        _availableUpdateRelease.value = result.latestRelease
+                    } else {
+                        _updateFeedback.value = TestFeedback(
+                            isSuccess = true,
+                            message = "当前已是最新版本（v${currentVersion.removePrefix("v")}）"
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _updateFeedback.value = TestFeedback(
+                        isSuccess = false,
+                        message = err.message ?: "检查更新失败，请检查网络后重试"
+                    )
+                }
+            _isCheckingUpdate.value = false
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        _availableUpdateRelease.value = null
+    }
+
+    fun clearTransientFeedback() {
+        accountController.clearFeedback()
+        aiController.clearFeedback()
+        backupController.clearFeedback()
+        _catalogFeedback.value = null
+        _updateFeedback.value = null
+    }
 
     override fun onCleared() {
         super.onCleared()

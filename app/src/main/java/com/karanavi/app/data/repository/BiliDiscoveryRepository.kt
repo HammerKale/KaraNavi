@@ -40,7 +40,8 @@ class BiliDiscoveryRepository(
         searchClient.searchKaraokeVideos(
             api = api,
             rawQuery = query,
-            limit = 10
+            pageSizePerQuery = BiliSearchClient.DEFAULT_PAGE_SIZE_PER_QUERY,
+            limit = Int.MAX_VALUE
         )
 
     suspend fun fetchVideoPreviewDetail(item: BiliSearchVideoItem): Result<BiliVideoPreviewData> =

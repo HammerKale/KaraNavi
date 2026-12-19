@@ -1,5 +1,7 @@
 package com.karanavi.app.domain.classifier
 
+import com.karanavi.app.domain.model.CustomCatalogCsvPayload
+import com.karanavi.app.domain.model.CustomCatalogParseSummary
 import com.karanavi.app.domain.model.SongLanguage
 import java.io.BufferedReader
 import java.io.InputStream
@@ -15,30 +17,38 @@ data class IdolmasterSongEntry(
     val formattedArtist: String?,
     val branches: List<String>,
     val ipPaths: List<List<String>>,
-    val language: String
+    val language: String?,
+    val isCustom: Boolean = false,
+    val entryContextTerms: Set<String> = emptySet()
 )
 
 data class IdolmasterMatchResult(
     val songName: String,
     val originalArtist: String?,
     val ipPaths: List<List<String>>,
-    val language: String,
+    val language: String?,
     val isCover: Boolean,
     val matchType: String = "",
     val matchedCandidate: String = "",
     val hasImasContext: Boolean = false,
-    val disambiguationDetail: String? = null
+    val disambiguationDetail: String? = null,
+    val isCustom: Boolean = false
 )
 
 /**
- * 偶像大师曲库与角色-CV 映射匹配器（基于内置 CSV，线程安全只读索引）
+ * 本地曲库与角色-CV 映射匹配器（内置偶像大师曲库 + 用户自定义导入 CSV 曲库，线程安全只读索引）
  */
 class IdolmasterCatalog private constructor(
     private val exactIndex: Map<String, List<IdolmasterSongEntry>>,
     private val longEntriesSorted: List<IdolmasterSongEntry>,
     private val longEntriesMatcher: AhoCorasickMatcher,
+    private val customLongEntriesSorted: List<IdolmasterSongEntry>,
+    private val customLongEntriesMatcher: AhoCorasickMatcher,
     private val contextTermsMatcher: AhoCorasickMatcher,
-    val size: Int
+    private val customContextTermsMatcher: AhoCorasickMatcher,
+    val size: Int,
+    val builtInEntryCount: Int = size,
+    val customEntryCount: Int = 0
 ) {
 
     internal data class TitleCandidate(
@@ -107,11 +117,23 @@ class IdolmasterCatalog private constructor(
             }
         }
         val isCover = isCoverOrRemix(fullContent)
-        val hasImasContext = extraVideoContext || hasImasContext(fullContent)
+        val normalizedFullContent = normalizeKey(fullContent)
+        val hasImasContext = extraVideoContext || hasImasContext(fullContent, normalizedFullContent)
+        val hasCustomContext = customEntryCount > 0 && (
+            extraVideoContext ||
+                (normalizedFullContent.length >= 2 && customContextTermsMatcher.containsAny(normalizedFullContent))
+            )
 
         // 1. 优先从分 P 标题候选做精确查表，其次再用视频主标题补充
         val partCandidates = buildCandidateStrings(partTitle)
-        val exactFromPart = findExactMatch(partCandidates, fullContent, hasImasContext, "EXACT_PART")
+        val exactFromPart = findExactMatch(
+            candidates = partCandidates,
+            fullContent = fullContent,
+            normalizedFullContent = normalizedFullContent,
+            hasImasContext = hasImasContext,
+            extraVideoContext = extraVideoContext,
+            matchType = "EXACT_PART"
+        )
         if (exactFromPart != null) {
             return toMatchResult(exactFromPart, isCover, hasImasContext)
         }
@@ -120,27 +142,62 @@ class IdolmasterCatalog private constructor(
             val videoCandidates = videoCache?.candidatesByVideoTitle?.getOrPut(videoTitle) {
                 buildCandidateStrings(videoTitle)
             } ?: buildCandidateStrings(videoTitle)
-            val exactFromVideo = findExactMatch(videoCandidates, fullContent, hasImasContext, "EXACT_VIDEO")
+            val exactFromVideo = findExactMatch(
+                candidates = videoCandidates,
+                fullContent = fullContent,
+                normalizedFullContent = normalizedFullContent,
+                hasImasContext = hasImasContext,
+                extraVideoContext = extraVideoContext,
+                matchType = "EXACT_VIDEO"
+            )
             if (exactFromVideo != null) {
                 return toMatchResult(exactFromVideo, isCover, hasImasContext)
             }
         }
 
-        // 2. 仅当具备明确偶像大师上下文时，对包含较多噪声的长标题执行子串兜底匹配
-        if (hasImasContext) {
+        // 2. 具备明确上下文时，对包含较多噪声的长标题执行子串兜底匹配（自定义曲库优先于内置曲库）
+        if (hasCustomContext || hasImasContext) {
             val normalizedPart = normalizeKey(ArtistExtractor.cleanNoise(partTitle))
-            val subFromPart = findSubstringMatch(normalizedPart, fullContent, "SUBSTRING_PART")
-            if (subFromPart != null) {
-                return toMatchResult(subFromPart, isCover, hasImasContext)
+            if (hasCustomContext) {
+                val customSubPart = findCustomSubstringMatch(
+                    normalizedText = normalizedPart,
+                    fullContent = fullContent,
+                    normalizedFullContent = normalizedFullContent,
+                    extraVideoContext = extraVideoContext,
+                    matchType = "SUBSTRING_PART"
+                )
+                if (customSubPart != null) {
+                    return toMatchResult(customSubPart, isCover, hasImasContext)
+                }
+            }
+            if (hasImasContext) {
+                val subFromPart = findSubstringMatch(normalizedPart, fullContent, normalizedFullContent, "SUBSTRING_PART")
+                if (subFromPart != null) {
+                    return toMatchResult(subFromPart, isCover, hasImasContext)
+                }
             }
 
             if (videoTitle.isNotBlank() && videoTitle != partTitle) {
                 val normalizedVideo = videoCache?.normalizedVideoByTitle?.getOrPut(videoTitle) {
                     normalizeKey(ArtistExtractor.cleanNoise(videoTitle))
                 } ?: normalizeKey(ArtistExtractor.cleanNoise(videoTitle))
-                val subFromVideo = findSubstringMatch(normalizedVideo, fullContent, "SUBSTRING_VIDEO")
-                if (subFromVideo != null) {
-                    return toMatchResult(subFromVideo, isCover, hasImasContext)
+                if (hasCustomContext) {
+                    val customSubVideo = findCustomSubstringMatch(
+                        normalizedText = normalizedVideo,
+                        fullContent = fullContent,
+                        normalizedFullContent = normalizedFullContent,
+                        extraVideoContext = extraVideoContext,
+                        matchType = "SUBSTRING_VIDEO"
+                    )
+                    if (customSubVideo != null) {
+                        return toMatchResult(customSubVideo, isCover, hasImasContext)
+                    }
+                }
+                if (hasImasContext) {
+                    val subFromVideo = findSubstringMatch(normalizedVideo, fullContent, normalizedFullContent, "SUBSTRING_VIDEO")
+                    if (subFromVideo != null) {
+                        return toMatchResult(subFromVideo, isCover, hasImasContext)
+                    }
                 }
             }
         }
@@ -151,7 +208,9 @@ class IdolmasterCatalog private constructor(
     private fun findExactMatch(
         candidates: List<TitleCandidate>,
         fullContent: String,
+        normalizedFullContent: String,
         hasImasContext: Boolean,
+        extraVideoContext: Boolean,
         matchType: String
     ): MatchCandidateHit? {
         for (candidate in candidates) {
@@ -159,14 +218,23 @@ class IdolmasterCatalog private constructor(
             if (key.isEmpty() || key in metadataNoiseTokens) continue
             val entries = exactIndex[key] ?: continue
 
-            // 短曲名/常见词（如 "i"、"花"、"雪"、"Roar"、"idol"）必须具备偶像大师上下文才采信
+            // 短曲名/常见词（如 "i"、"花"、"雪"、"Roar"、"idol"）必须具备对应上下文才采信
             val isLongEnoughWithoutContext = if (isAsciiAlphaNum(key)) {
                 key.length >= 10
             } else {
                 key.length >= 6
             }
-            if (isLongEnoughWithoutContext || hasImasContext) {
-                val (resolved, detail) = disambiguateEntries(entries, fullContent)
+            val eligible = entries.filter { entry ->
+                if (entry.isCustom) {
+                    isLongEnoughWithoutContext ||
+                        extraVideoContext ||
+                        matchesEntryContext(entry, fullContent, normalizedFullContent)
+                } else {
+                    isLongEnoughWithoutContext || hasImasContext
+                }
+            }
+            if (eligible.isNotEmpty()) {
+                val (resolved, detail) = disambiguateEntries(eligible, fullContent, normalizedFullContent)
                 return MatchCandidateHit(
                     entries = resolved,
                     matchType = matchType,
@@ -181,14 +249,15 @@ class IdolmasterCatalog private constructor(
     private fun findSubstringMatch(
         normalizedText: String,
         fullContent: String,
+        normalizedFullContent: String,
         matchType: String
     ): MatchCandidateHit? {
-        if (normalizedText.length < 4) return null
+        if (normalizedText.length < 4 || longEntriesSorted.isEmpty()) return null
         val matchedIdx = longEntriesMatcher.findFirstPriorityMatch(normalizedText)
         if (matchedIdx < 0) return null
         val entry = longEntriesSorted[matchedIdx]
-        val allSameKey = exactIndex[entry.normalizedKey] ?: listOf(entry)
-        val (resolved, detail) = disambiguateEntries(allSameKey, fullContent)
+        val allSameKey = (exactIndex[entry.normalizedKey] ?: listOf(entry)).filter { !it.isCustom }
+        val (resolved, detail) = disambiguateEntries(allSameKey.ifEmpty { listOf(entry) }, fullContent, normalizedFullContent)
         return MatchCandidateHit(
             entries = resolved,
             matchType = matchType,
@@ -197,16 +266,61 @@ class IdolmasterCatalog private constructor(
         )
     }
 
+    private fun findCustomSubstringMatch(
+        normalizedText: String,
+        fullContent: String,
+        normalizedFullContent: String,
+        extraVideoContext: Boolean,
+        matchType: String
+    ): MatchCandidateHit? {
+        if (normalizedText.length < 4 || customLongEntriesSorted.isEmpty()) return null
+        val matchedIdx = customLongEntriesMatcher.findFirstPriorityMatch(normalizedText)
+        if (matchedIdx < 0) return null
+        val entry = customLongEntriesSorted[matchedIdx]
+        val sameKeyCustom = (exactIndex[entry.normalizedKey] ?: listOf(entry))
+            .filter { it.isCustom && (extraVideoContext || matchesEntryContext(it, fullContent, normalizedFullContent)) }
+        if (sameKeyCustom.isEmpty()) return null
+        val (resolved, detail) = disambiguateEntries(sameKeyCustom, fullContent, normalizedFullContent)
+        return MatchCandidateHit(
+            entries = resolved,
+            matchType = matchType,
+            matchedCandidate = entry.songName,
+            disambiguationDetail = detail
+        )
+    }
+
+    private fun matchesEntryContext(
+        entry: IdolmasterSongEntry,
+        fullContent: String,
+        normalizedFullContent: String
+    ): Boolean {
+        if (entry.entryContextTerms.isEmpty()) return false
+        for (term in entry.entryContextTerms) {
+            if (term.isNotEmpty() && normalizedFullContent.contains(term)) {
+                return true
+            }
+        }
+        for (branch in entry.branches) {
+            if (branch.length >= 2 && matchesBranchHint(branch, fullContent)) {
+                return true
+            }
+        }
+        return false
+    }
+
     private fun disambiguateEntries(
         entries: List<IdolmasterSongEntry>,
-        fullContent: String
+        fullContent: String,
+        normalizedContent: String
     ): Pair<List<IdolmasterSongEntry>, String?> {
         if (entries.size <= 1) return entries to null
-        val normalizedContent = normalizeKey(fullContent)
         val scored = entries.map { entry ->
             var score = 0
             for (branch in entry.branches) {
                 if (matchesBranchHint(branch, fullContent)) score += 3
+            }
+            if (entry.isCustom && entry.entryContextTerms.any { it.isNotEmpty() && normalizedContent.contains(it) }) {
+                score += 2
             }
             if (entry.formattedArtist != null) {
                 entry.rawSinger.split('/').map { stripParenNote(it.trim()) }.forEach { token ->
@@ -223,6 +337,12 @@ class IdolmasterCatalog private constructor(
         if (bestScore > 0) {
             val winners = scored.filter { it.second == bestScore }.map { it.first }
             if (winners.size == 1) return winners to "已消歧: $summary"
+            val customWinners = winners.filter { it.isCustom }
+            if (customWinners.size == 1) return customWinners to "已消歧(自定义曲库优先): $summary"
+        }
+        val customOnly = entries.filter { it.isCustom }
+        if (customOnly.size == 1 && entries.any { !it.isCustom }) {
+            return customOnly to "自定义曲库优先: $summary"
         }
         return entries to "未完全消歧(保留多候选项): $summary"
     }
@@ -242,29 +362,28 @@ class IdolmasterCatalog private constructor(
             if (distinctArtists.size == 1) distinctArtists.first() else null
         }
         val mergedPaths = matchedEntries.flatMap { it.ipPaths }.distinct()
-        val lang = if (matchedEntries.any { it.language == SongLanguage.KOREAN.label } &&
-            matchedEntries.all { it.language == SongLanguage.KOREAN.label }
-        ) {
-            SongLanguage.KOREAN.label
-        } else {
-            primary.language
+        val isCustomHit = matchedEntries.all { it.isCustom }
+        val lang = when {
+            matchedEntries.any { it.language == SongLanguage.KOREAN.label } &&
+                matchedEntries.all { it.language == SongLanguage.KOREAN.label } -> SongLanguage.KOREAN.label
+            else -> primary.language
         }
         return IdolmasterMatchResult(
             songName = primary.songName,
             originalArtist = artist,
-            ipPaths = mergedPaths.ifEmpty { listOf(listOf(ROOT_CATEGORY)) },
+            ipPaths = if (isCustomHit) mergedPaths else mergedPaths.ifEmpty { listOf(listOf(ROOT_CATEGORY)) },
             language = lang,
             isCover = isCover,
             matchType = hit.matchType,
             matchedCandidate = hit.matchedCandidate,
             hasImasContext = hasImasContext,
-            disambiguationDetail = hit.disambiguationDetail
+            disambiguationDetail = hit.disambiguationDetail,
+            isCustom = isCustomHit
         )
     }
 
-    private fun hasImasContext(fullContent: String): Boolean {
+    private fun hasImasContext(fullContent: String, normalized: String): Boolean {
         if (imasContextRegex.containsMatchIn(fullContent)) return true
-        val normalized = normalizeKey(fullContent)
         if (normalized.length < 3) return false
         return contextTermsMatcher.containsAny(normalized)
     }
@@ -317,18 +436,67 @@ class IdolmasterCatalog private constructor(
             "inst", "mv", "day1", "day2", "ktv", "karaoke", "cover", "remix"
         )
 
-        fun loadFromStreams(songsStream: InputStream, cvStream: InputStream): IdolmasterCatalog {
-            val cvData = parseCvTable(cvStream)
-            val entries = parseSongsTable(songsStream, cvData.cvMap)
+        private val customKeywordSplitRegex = Regex("[/／;；|｜、,，\\s]+")
+        private val customIpSplitRegex = Regex("[/／;；|｜]+")
+        private val customIpTierSplitRegex = Regex("\\s*(?:>|::|→)\\s*")
 
-            val exactMap = LinkedHashMap<String, MutableList<IdolmasterSongEntry>>(entries.size)
-            for (entry in entries) {
+        fun loadFromStreams(
+            songsStream: InputStream,
+            cvStream: InputStream,
+            customCsvPayloads: List<CustomCatalogCsvPayload> = emptyList()
+        ): IdolmasterCatalog {
+            val cvData = parseCvTable(cvStream)
+            val builtInEntries = parseSongsTable(songsStream, cvData.cvMap)
+            val customEntries = customCsvPayloads.flatMap { payload ->
+                parseCustomCsvEntries(payload.csvContent, cvData.cvMap).first
+            }
+            return buildCatalog(
+                builtInEntries = builtInEntries,
+                customEntries = customEntries,
+                builtInContextTerms = cvData.contextTerms
+            )
+        }
+
+        fun loadCustomOnly(customCsvPayloads: List<CustomCatalogCsvPayload>): IdolmasterCatalog {
+            val customEntries = customCsvPayloads.flatMap { payload ->
+                parseCustomCsvEntries(payload.csvContent, emptyMap()).first
+            }
+            return buildCatalog(
+                builtInEntries = emptyList(),
+                customEntries = customEntries,
+                builtInContextTerms = emptySet()
+            )
+        }
+
+        /**
+         * 校验并预解析用户上传的自定义 CSV 曲库，返回有效条目数与示例曲名
+         */
+        fun parseCustomCsvSummary(csvContent: String): CustomCatalogParseSummary {
+            val (entries, detectedColumns) = parseCustomCsvEntries(csvContent, emptyMap())
+            return CustomCatalogParseSummary(
+                songCount = entries.size,
+                sampleSongNames = entries.take(5).map { it.songName },
+                detectedColumns = detectedColumns
+            )
+        }
+
+        private fun buildCatalog(
+            builtInEntries: List<IdolmasterSongEntry>,
+            customEntries: List<IdolmasterSongEntry>,
+            builtInContextTerms: Set<String>
+        ): IdolmasterCatalog {
+            val allEntries = ArrayList<IdolmasterSongEntry>(builtInEntries.size + customEntries.size)
+            allEntries.addAll(builtInEntries)
+            allEntries.addAll(customEntries)
+
+            val exactMap = LinkedHashMap<String, MutableList<IdolmasterSongEntry>>(allEntries.size)
+            for (entry in allEntries) {
                 if (entry.normalizedKey.isNotEmpty()) {
                     exactMap.getOrPut(entry.normalizedKey) { mutableListOf() }.add(entry)
                 }
             }
             // 为带尾注的版本曲名（如 "Kosmos, Cosmos〈MA09 Ver.〉"）补充基础别名索引
-            for (entry in entries) {
+            for (entry in allEntries) {
                 val stripped = entry.songName.replace(trailingAnyParenRegex, "").trim()
                 if (stripped.length != entry.songName.length && stripped.isNotEmpty()) {
                     val aliasKey = normalizeKey(stripped)
@@ -338,8 +506,7 @@ class IdolmasterCatalog private constructor(
                 }
             }
 
-            // 仅把长度足够长的曲名放入子串回退列表，按长度降序排列并构建 Aho-Corasick 自动机
-            val longEntries = entries
+            fun extractLongEntries(source: List<IdolmasterSongEntry>): List<IdolmasterSongEntry> = source
                 .filter { entry ->
                     val k = entry.normalizedKey
                     if (isAsciiAlphaNum(k)) k.length >= 8 else k.length >= 5
@@ -347,16 +514,214 @@ class IdolmasterCatalog private constructor(
                 .distinctBy { it.normalizedKey }
                 .sortedByDescending { it.normalizedKey.length }
 
+            val longEntries = extractLongEntries(builtInEntries)
+            val customLongEntries = extractLongEntries(customEntries)
+            val customContextTerms = HashSet<String>(customEntries.size * 2)
+            for (entry in customEntries) {
+                customContextTerms.addAll(entry.entryContextTerms)
+            }
+
             val longEntriesMatcher = AhoCorasickMatcher.build(longEntries.map { it.normalizedKey })
-            val contextTermsMatcher = AhoCorasickMatcher.build(cvData.contextTerms.toList())
+            val customLongEntriesMatcher = AhoCorasickMatcher.build(customLongEntries.map { it.normalizedKey })
+            val contextTermsMatcher = AhoCorasickMatcher.build(builtInContextTerms.toList())
+            val customContextTermsMatcher = AhoCorasickMatcher.build(customContextTerms.toList())
 
             return IdolmasterCatalog(
                 exactIndex = exactMap,
                 longEntriesSorted = longEntries,
                 longEntriesMatcher = longEntriesMatcher,
+                customLongEntriesSorted = customLongEntries,
+                customLongEntriesMatcher = customLongEntriesMatcher,
                 contextTermsMatcher = contextTermsMatcher,
-                size = entries.size
+                customContextTermsMatcher = customContextTermsMatcher,
+                size = allEntries.size,
+                builtInEntryCount = builtInEntries.size,
+                customEntryCount = customEntries.size
             )
+        }
+
+        private data class CustomCsvColumnMap(
+            val hasHeader: Boolean,
+            val songCol: Int,
+            val singerCol: Int,
+            val ipCol: Int,
+            val langCol: Int,
+            val keywordCol: Int,
+            val cvCol: Int,
+            val detectedLabels: List<String>
+        )
+
+        private fun detectCustomCsvColumns(firstRow: List<String>): CustomCsvColumnMap {
+            val normalizedHeaders = firstRow.map { it.trim().lowercase(Locale.ROOT) }
+            val songNames = setOf("曲名", "歌名", "歌曲名", "歌曲", "song", "songname", "song_name", "title", "name")
+            val singerNames = setOf("演唱者", "歌手", "艺人", "原唱", "singer", "artist", "vocal")
+            val ipNames = setOf("所属分支", "所属企划", "企划", "所属ip", "ip", "分类", "所属分类", "作品", "出处", "project", "branch", "category", "series")
+            val langNames = setOf("语种", "语言", "lang", "language")
+            val keywordNames = setOf("分支标签", "关键词", "上下文", "上下文关键词", "标签", "别名", "keywords", "keyword", "tags", "context", "alias", "aliases")
+            val cvNames = setOf("cv", "声优", "聲優", "配音")
+
+            var songCol = -1
+            var singerCol = -1
+            var ipCol = -1
+            var langCol = -1
+            var keywordCol = -1
+            var cvCol = -1
+            val detected = mutableListOf<String>()
+
+            normalizedHeaders.forEachIndexed { idx, h ->
+                when {
+                    songCol < 0 && h in songNames -> { songCol = idx; detected.add("曲名") }
+                    singerCol < 0 && h in singerNames -> { singerCol = idx; detected.add("演唱者") }
+                    ipCol < 0 && h in ipNames -> { ipCol = idx; detected.add("所属企划") }
+                    langCol < 0 && h in langNames -> { langCol = idx; detected.add("语种") }
+                    keywordCol < 0 && h in keywordNames -> { keywordCol = idx; detected.add("关键词") }
+                    cvCol < 0 && h in cvNames -> { cvCol = idx; detected.add("CV") }
+                }
+            }
+
+            val hasHeader = detected.isNotEmpty()
+            return if (hasHeader) {
+                CustomCsvColumnMap(
+                    hasHeader = true,
+                    songCol = if (songCol >= 0) songCol else 0,
+                    singerCol = singerCol,
+                    ipCol = ipCol,
+                    langCol = langCol,
+                    keywordCol = keywordCol,
+                    cvCol = cvCol,
+                    detectedLabels = detected
+                )
+            } else {
+                // 无表头 CSV：兼容默认位置列 [0]=曲名, [1]=演唱者, [2]=所属企划, [3]=语种, [4]=关键词
+                CustomCsvColumnMap(
+                    hasHeader = false,
+                    songCol = 0,
+                    singerCol = 1,
+                    ipCol = 2,
+                    langCol = 3,
+                    keywordCol = 4,
+                    cvCol = -1,
+                    detectedLabels = listOf("曲名(第1列)", "演唱者(第2列)", "所属企划(第3列)")
+                )
+            }
+        }
+
+        private fun parseCustomCsvEntries(
+            csvContent: String,
+            builtInCvMap: Map<String, String>
+        ): Pair<List<IdolmasterSongEntry>, List<String>> {
+            val rawLines = csvContent.lineSequence()
+                .mapIndexed { idx, line -> if (idx == 0) line.removePrefix("\uFEFF") else line }
+                .filter { it.isNotBlank() }
+                .toList()
+            if (rawLines.isEmpty()) return emptyList<IdolmasterSongEntry>() to emptyList()
+
+            val firstCols = parseCsvLine(rawLines.first())
+            val colMap = detectCustomCsvColumns(firstCols)
+            val startIndex = if (colMap.hasHeader) 1 else 0
+            val entries = ArrayList<IdolmasterSongEntry>((rawLines.size - startIndex).coerceAtLeast(0))
+
+            for (i in startIndex until rawLines.size) {
+                val cols = parseCsvLine(rawLines[i])
+                val songName = cols.getOrNull(colMap.songCol)?.trim().orEmpty()
+                if (songName.isEmpty()) continue
+                val normSongKey = normalizeKey(songName)
+                if (normSongKey.isEmpty()) continue
+
+                val rawSinger = if (colMap.singerCol >= 0) cols.getOrNull(colMap.singerCol)?.trim().orEmpty() else ""
+                val rawCv = if (colMap.cvCol >= 0) cols.getOrNull(colMap.cvCol)?.trim().orEmpty() else ""
+                val combinedSinger = when {
+                    rawSinger.isNotEmpty() && rawCv.isNotEmpty() && !rawSinger.contains("CV", ignoreCase = true) ->
+                        "$rawSinger(CV:$rawCv)"
+                    else -> rawSinger
+                }
+                val formattedArtist = formatSingerWithCv(combinedSinger, builtInCvMap)
+
+                val ipRaw = if (colMap.ipCol >= 0) cols.getOrNull(colMap.ipCol)?.trim().orEmpty() else ""
+                val ipPaths = parseCustomIpPaths(ipRaw)
+                val branches = ipPaths.mapNotNull { it.lastOrNull() }.distinct()
+
+                val langRaw = if (colMap.langCol >= 0) cols.getOrNull(colMap.langCol)?.trim().orEmpty() else ""
+                val resolvedLang = SongLanguage.normalizeLabel(langRaw)
+
+                val keywordRaw = if (colMap.keywordCol >= 0) cols.getOrNull(colMap.keywordCol)?.trim().orEmpty() else ""
+                val contextTerms = buildCustomEntryContextTerms(
+                    rawSinger = combinedSinger,
+                    ipPaths = ipPaths,
+                    keywordRaw = keywordRaw
+                )
+
+                entries.add(
+                    IdolmasterSongEntry(
+                        songName = songName,
+                        normalizedKey = normSongKey,
+                        rawSinger = combinedSinger,
+                        formattedArtist = formattedArtist,
+                        branches = branches,
+                        ipPaths = ipPaths,
+                        language = resolvedLang,
+                        isCustom = true,
+                        entryContextTerms = contextTerms
+                    )
+                )
+            }
+            return entries to colMap.detectedLabels
+        }
+
+        private fun parseCustomIpPaths(ipRaw: String): List<List<String>> {
+            if (ipRaw.isBlank()) return emptyList()
+            val result = linkedSetOf<List<String>>()
+            for (group in ipRaw.split(customIpSplitRegex)) {
+                val trimmedGroup = group.trim()
+                if (trimmedGroup.isEmpty()) continue
+                val tiers = trimmedGroup.split(customIpTierSplitRegex)
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                if (tiers.isEmpty()) continue
+                if (tiers.size == 1) {
+                    val canonical = IpClassifier.resolveCanonicalPath(tiers.first())
+                    result.add(if (canonical.isNotEmpty()) canonical else tiers)
+                } else {
+                    result.add(tiers)
+                }
+            }
+            return result.toList()
+        }
+
+        private fun buildCustomEntryContextTerms(
+            rawSinger: String,
+            ipPaths: List<List<String>>,
+            keywordRaw: String
+        ): Set<String> {
+            val terms = LinkedHashSet<String>()
+            fun addToken(raw: String) {
+                val cleaned = stripParenNote(raw).trim()
+                val norm = normalizeKey(cleaned)
+                if (norm.length >= 2) terms.add(norm)
+                val rawNorm = normalizeKey(raw)
+                if (rawNorm.length >= 2) terms.add(rawNorm)
+            }
+            for (path in ipPaths) {
+                path.forEach { addToken(it) }
+            }
+            if (keywordRaw.isNotBlank()) {
+                keywordRaw
+                    .replace("[", " ")
+                    .replace("]", " ")
+                    .split(customKeywordSplitRegex)
+                    .filter { it.isNotBlank() }
+                    .forEach { addToken(it) }
+            }
+            if (rawSinger.isNotBlank()) {
+                rawSinger.split('/', '／', '、', ',', '，')
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .forEach { token ->
+                        val stripped = leadingRoleNoteRegex.matchEntire(token)?.groupValues?.get(1)?.trim() ?: token
+                        addToken(stripped)
+                    }
+            }
+            return terms
         }
 
         /**

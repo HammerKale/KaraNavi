@@ -1,6 +1,9 @@
 package com.karanavi.app.ui.screen.settings
 
+import android.content.Intent
+import android.net.Uri
 import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -34,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoFixHigh
@@ -82,6 +86,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -105,6 +110,7 @@ import androidx.compose.ui.unit.dp
 import com.karanavi.app.data.db.dao.FolderWithStats
 import com.karanavi.app.data.repository.NamedBackupFile
 import com.karanavi.app.domain.model.CastQualityPreference
+import com.karanavi.app.domain.model.CustomCatalogTemplate
 import com.karanavi.app.domain.model.DlnaDevice
 import com.karanavi.app.domain.model.PlayTargetMode
 import com.karanavi.app.domain.model.ThemeMode
@@ -137,6 +143,13 @@ fun SettingsScreen(
     // 进入设置页时静默校验一次 Cookie 有效性并刷新头像昵称
     LaunchedEffect(Unit) {
         viewModel.verifyCurrentLoginSilently()
+    }
+
+    // 离开设置页时自动清除所有卡片内临时通知，下次进入保持干净状态
+    DisposableEffect(viewModel) {
+        onDispose {
+            viewModel.clearTransientFeedback()
+        }
     }
 
     val coroutineScope = rememberCoroutineScope()
@@ -239,6 +252,53 @@ fun SettingsScreen(
         }
     }
 
+    val importCatalogCsvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        viewModel.importCustomCatalogCsvStreams(fileCount = uris.size) { index ->
+            val uri = uris[index]
+            var displayName = "自定义曲库.csv"
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val colIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (colIdx >= 0) {
+                        cursor.getString(colIdx)?.takeIf { it.isNotBlank() }?.let { displayName = it }
+                    }
+                }
+            }
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: error("无法读取所选 CSV 文件")
+            displayName to bytes
+        }
+    }
+
+    val exportCatalogTemplateLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        coroutineScope.launch {
+            val writeResult = withContext(Dispatchers.IO) {
+                runCatching {
+                    val template = viewModel.getCustomCatalogTemplateCsv()
+                    context.contentResolver.openOutputStream(uri)
+                        ?.bufferedWriter(Charsets.UTF_8)
+                        ?.use { it.write(template) }
+                        ?: error("无法写入模板文件")
+                }
+            }
+            writeResult.onSuccess {
+                viewModel.setCatalogFeedback(
+                    TestFeedback(isSuccess = true, message = "已导出示例 CSV 模板，按该格式填好曲目后即可导入")
+                )
+            }.onFailure { err ->
+                viewModel.setCatalogFeedback(
+                    TestFeedback(isSuccess = false, message = "模板导出失败：${err.message ?: "无法写入文件"}")
+                )
+            }
+        }
+    }
+
     var showClearDbDialog by remember { mutableStateOf(false) }
     var showAddFolderDialog by remember { mutableStateOf(false) }
     var deletingFolder by remember { mutableStateOf<FolderWithStats?>(null) }
@@ -318,6 +378,20 @@ fun SettingsScreen(
                 )
             }
 
+            item(key = "custom_catalog", contentType = "custom_catalog") {
+                CustomCatalogSectionHost(
+                    viewModel = viewModel,
+                    onImportCsvClick = {
+                        importCatalogCsvLauncher.launch(
+                            arrayOf("text/csv", "text/comma-separated-values", "application/csv", "text/plain", "*/*")
+                        )
+                    },
+                    onExportTemplateClick = {
+                        exportCatalogTemplateLauncher.launch(CustomCatalogTemplate.DEFAULT_TEMPLATE_FILENAME)
+                    }
+                )
+            }
+
             item(key = "ai_config", contentType = "ai_config") {
                 AiConfigSectionHost(viewModel = viewModel)
             }
@@ -339,7 +413,7 @@ fun SettingsScreen(
             }
 
             item(key = "about", contentType = "about") {
-                AboutSection()
+                AboutSectionHost(viewModel = viewModel)
             }
         }
     }
@@ -657,24 +731,149 @@ internal fun FeedbackBanner(feedback: TestFeedback?) {
 }
 
 @Composable
-private fun AboutSection() {
+private fun AboutSectionHost(viewModel: SettingsViewModel) {
+    val context = LocalContext.current
+    val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsStateWithLifecycle()
+    val updateFeedback by viewModel.updateFeedback.collectAsStateWithLifecycle()
+    val availableRelease by viewModel.availableUpdateRelease.collectAsStateWithLifecycle()
+
+    val currentVersion = remember(context) {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull().orEmpty().ifBlank { "1.0.1" }
+    }
+
+    fun openExternalUrl(url: String) {
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }.onFailure {
+            Toast.makeText(context, "无法打开浏览器，请手动访问 $url", Toast.LENGTH_LONG).show()
+        }
+    }
+
     SettingsCard(
         icon = Icons.Rounded.Info,
         title = "关于 KaraNavi"
     ) {
         Text(
-            text = "为Bilibili收藏夹点歌投屏打造的伴侣应用",
+            text = "By HammerKale · v${currentVersion.removePrefix("v")}",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Spacer(modifier = Modifier.height(10.dp))
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            text = "• 智能清洗：导入收藏夹并自动整理歌曲、歌手和分类信息\n• 原唱/伴奏分P直跳：音轨分P一目了然，点选方便快捷\n• TV投屏：支持DLNA投屏和跳转App，适配多种K歌场景",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            OutlinedButton(
+                onClick = { openExternalUrl(PROJECT_HOMEPAGE_URL) },
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "项目主页",
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+
+            FilledTonalButton(
+                onClick = { viewModel.checkForUpdates(currentVersion) },
+                enabled = !isCheckingUpdate,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp)
+            ) {
+                if (isCheckingUpdate) {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "检查中...",
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "检查更新",
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+        FeedbackBanner(feedback = updateFeedback)
+    }
+
+    availableRelease?.let { release ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissUpdateDialog,
+            title = { Text("发现新版本 ${release.tagName}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "当前版本：v${currentVersion.removePrefix("v")}  →  最新版本：${release.tagName}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    if (release.releaseNotes.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = release.releaseNotes.take(600),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val targetUrl = release.apkDownloadUrl ?: release.htmlUrl
+                        viewModel.dismissUpdateDialog()
+                        openExternalUrl(targetUrl)
+                    }
+                ) {
+                    Text(if (release.apkDownloadUrl != null) "下载 APK" else "前往下载")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = viewModel::dismissUpdateDialog) {
+                    Text("稍后再说")
+                }
+            }
         )
     }
 }
+
+private const val PROJECT_HOMEPAGE_URL = "https://github.com/HammerKale/KaraNavi"
 

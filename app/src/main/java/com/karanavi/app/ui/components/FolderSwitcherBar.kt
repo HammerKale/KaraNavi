@@ -26,6 +26,8 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -447,7 +449,23 @@ fun AddFolderPreviewDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("新增Bilibili收藏夹") },
+        shape = RoundedCornerShape(16.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.VideoLibrary,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "新增Bilibili收藏夹",
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (isBiliLoggedIn) {
@@ -510,6 +528,7 @@ fun AddFolderPreviewDialog(
                         supportingText = if (inputText.isNotBlank() && parsedId == null) {
                             { Text("无法识别的收藏夹链接或编号") }
                         } else null,
+                        shape = RoundedCornerShape(12.dp),
                         maxLines = 2,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -518,9 +537,13 @@ fun AddFolderPreviewDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End
                     ) {
-                        OutlinedButton(
+                        val canFetch = parsedId != null && !previewState.isLoading
+                        FilledTonalButton(
                             onClick = { onFetchPreview(inputText) },
-                            enabled = parsedId != null && !previewState.isLoading
+                            enabled = canFetch,
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                            modifier = Modifier.height(38.dp)
                         ) {
                             if (previewState.isLoading) {
                                 CircularProgressIndicator(
@@ -528,25 +551,52 @@ fun AddFolderPreviewDialog(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("获取中...")
+                                Text(
+                                    text = "获取中...",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             } else {
-                                Text("获取信息预览")
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "获取信息预览",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
                     }
 
                     if (!previewState.error.isNullOrBlank()) {
-                        Text(
-                            text = previewState.error,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = previewState.error,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
                     }
 
                     if (preview != null) {
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(
+                                0.5.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                            ),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -617,25 +667,49 @@ fun AddFolderPreviewDialog(
                             onConfirmAddMultiple(picked)
                         }
                     },
-                    enabled = selectedAccountFolderIds.isNotEmpty() && !accountFoldersState.isLoading
+                    enabled = selectedAccountFolderIds.isNotEmpty() && !accountFoldersState.isLoading,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                    modifier = Modifier.height(40.dp)
                 ) {
                     Text(
-                        if (selectedAccountFolderIds.isEmpty()) "导入并同步"
-                        else "导入并同步 (${selectedAccountFolderIds.size})"
+                        text = "导入并同步",
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             } else {
                 Button(
                     onClick = { preview?.let(onConfirmAdd) },
-                    enabled = preview != null && !previewState.isLoading
+                    enabled = preview != null && !previewState.isLoading,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                    modifier = Modifier.height(40.dp)
                 ) {
-                    Text(if (alreadyExists) "更新并同步" else "确认添加并同步")
+                    Text(
+                        text = "导入并同步",
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         },
         dismissButton = {
-            OutlinedButton(onClick = onDismiss) {
-                Text("取消")
+            OutlinedButton(
+                onClick = onDismiss,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                ),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                modifier = Modifier.height(40.dp)
+            ) {
+                Text(
+                    text = "取消",
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
     )

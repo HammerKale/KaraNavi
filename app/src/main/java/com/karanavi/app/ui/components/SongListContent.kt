@@ -56,7 +56,7 @@ fun SongListContent(
     onToggleSelect: (Long) -> Unit = {},
     bvidCounts: Map<String, Int> = emptyMap(),
     onSelectAllParts: (String) -> Unit = {},
-    contentPadding: PaddingValues = PaddingValues(start = 16.dp, end = 24.dp, top = 8.dp, bottom = 8.dp),
+    contentPadding: PaddingValues = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
     scrollbarTopPadding: Dp = 0.dp,
     listState: LazyListState = rememberLazyListState(),
     footerContent: (LazyListScope.() -> Unit)? = null,

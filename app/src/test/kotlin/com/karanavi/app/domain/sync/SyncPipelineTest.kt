@@ -840,6 +840,92 @@ class SyncPipelineTest {
         )
         assertEquals(10, merged.size)
         assertEquals(listOf("BV1A", "BV1B", "BV1H", "BV1E", "BV1I", "BV1C", "BV1F", "BV1J", "BV1D", "BV1G"), merged.map { it.bvid })
+
+        // 默认不截断（20 条/组去重后保留全部剩余结果）
+        assertEquals(20, com.karanavi.app.data.api.BiliSearchClient.DEFAULT_PAGE_SIZE_PER_QUERY)
+        val group1 = (1..20).map { mk("BV1G1_$it") }
+        val group2 = (1..5).map { mk("BV1G1_$it") } + (6..20).map { mk("BV1G2_$it") }
+        val group3 = (1..20).map { mk("BV1G3_$it") }
+        val mergedAll = com.karanavi.app.data.api.BiliSearchClient.mergeAndDedupeTop(listOf(group1, group2, group3))
+        assertEquals(55, mergedAll.size)
+        assertEquals(55, mergedAll.map { it.bvid }.distinct().size)
+    }
+
+    @Test
+    fun `appVersionComparator compares semantic versions accurately`() {
+        assertTrue(com.karanavi.app.domain.model.AppVersionComparator.isNewer("v1.0.2", "1.0.1"))
+        assertTrue(com.karanavi.app.domain.model.AppVersionComparator.isNewer("1.1.0", "v1.0.9"))
+        assertTrue(com.karanavi.app.domain.model.AppVersionComparator.isNewer("v2.0.0", "1.9.9"))
+        assertFalse(com.karanavi.app.domain.model.AppVersionComparator.isNewer("v1.0.1", "1.0.1"))
+        assertFalse(com.karanavi.app.domain.model.AppVersionComparator.isNewer("v1.0.0", "1.0.1"))
+    }
+
+    @Test
+    fun `customCsvCatalog reuses local matching rules alongside built-in idolmaster catalog`() = runBlocking {
+        val customCsv = """
+            曲名,演唱者,所属企划,语种,关键词
+            Snow halation,μ's,LoveLive! > μ's,日语,ラブライブ/缪斯
+            晴天,周杰伦,,国语,
+            God knows...,涼宮ハルヒ(CV:平野綾),凉宫春日的忧郁,日语,凉宫春日/ハルヒ
+        """.trimIndent()
+        val summary = IdolmasterCatalog.parseCustomCsvSummary(customCsv)
+        assertEquals(3, summary.songCount)
+
+        val songsCsv = """
+            曲名,歌手,企划
+            お願い！シンデレラ,渋谷凛/島村卯月,偶像大师 灰姑娘女孩
+        """.trimIndent()
+        val cvCsv = """
+            角色名,声优名
+            渋谷凛,福原綾香
+            島村卯月,大橋彩香
+        """.trimIndent()
+        val mergedCatalog = IdolmasterCatalog.loadFromStreams(
+            songsStream = ByteArrayInputStream(songsCsv.toByteArray(Charsets.UTF_8)),
+            cvStream = ByteArrayInputStream(cvCsv.toByteArray(Charsets.UTF_8)),
+            customCsvPayloads = listOf(
+                com.karanavi.app.domain.model.CustomCatalogCsvPayload(
+                    id = "custom1",
+                    displayName = "my_songs.csv",
+                    csvContent = customCsv
+                )
+            )
+        )
+        assertEquals(1, mergedCatalog.builtInEntryCount)
+        assertEquals(3, mergedCatalog.customEntryCount)
+
+        // 1. 内置偶像大师曲库照常命中
+        val imasHit = mergedCatalog.match("お願い！シンデレラ", "【デレステ】お願い！シンデレラ", listOf("偶像大师"))
+        assertNotNull(imasHit)
+        assertFalse(imasHit!!.isCustom)
+        assertEquals("お願い！シンデレラ", imasHit.songName)
+
+        // 2. 自定义短曲名配合歌手上下文精准命中，且不强加“偶像大师”IP
+        val popHit = mergedCatalog.match("【KTV】周杰伦 - 晴天 (伴奏)", "【KTV】周杰伦 - 晴天 (伴奏)", emptyList())
+        assertNotNull(popHit)
+        assertTrue(popHit!!.isCustom)
+        assertEquals("晴天", popHit.songName)
+        assertEquals("周杰伦", popHit.originalArtist)
+        assertEquals("国语", popHit.language)
+        assertTrue(popHit.ipPaths.isEmpty())
+
+        // 3. 无上下文干扰的不相关短标题不应误命中
+        val unrelated = mergedCatalog.match("晴天娃娃的故事", "晴天娃娃的故事", emptyList())
+        assertNull(unrelated)
+
+        // 4. 多级 IP 路径、关键词上下文与翻唱检测复用
+        val llCover = mergedCatalog.match("【翻唱】Snow halation - 初音ミク cover", "Snow halation", listOf("ラブライブ"))
+        assertNotNull(llCover)
+        assertTrue(llCover!!.isCustom)
+        assertTrue(llCover.isCover)
+        assertEquals("Snow halation", llCover.songName)
+        assertEquals(listOf(listOf("LoveLive!", "μ's")), llCover.ipPaths)
+
+        // 5. 验证 GB18030 与 UTF-8 BOM 解码兼容
+        val gbkBytes = "曲名,演唱者\n晴天,周杰伦".toByteArray(java.nio.charset.Charset.forName("GB18030"))
+        assertEquals("曲名,演唱者\n晴天,周杰伦", com.karanavi.app.data.repository.CustomCatalogRepository.decodeCsvBytes(gbkBytes))
+        val bomBytes = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + "曲名,演唱者\n晴天,周杰伦".toByteArray(Charsets.UTF_8)
+        assertEquals("曲名,演唱者\n晴天,周杰伦", com.karanavi.app.data.repository.CustomCatalogRepository.decodeCsvBytes(bomBytes))
     }
 
     @Test

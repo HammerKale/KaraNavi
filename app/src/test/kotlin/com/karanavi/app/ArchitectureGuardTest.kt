@@ -271,6 +271,7 @@ class ArchitectureGuardTest {
     @Test
     fun networkAndAiClientsMustBeInjectableClassesNotSingletons() {
         val targetClients = mapOf(
+            "data/api/AppUpdateChecker.kt" to listOf("AppUpdateChecker"),
             "data/api/BiliPlayUrlResolver.kt" to listOf("BiliPassportClient", "BiliPlayUrlResolver"),
             "data/api/BiliSearchClient.kt" to listOf("BiliSearchClient"),
             "data/api/ai/OpenAiCompatibleClient.kt" to listOf("OpenAiCompatibleClient"),

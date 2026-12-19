@@ -561,7 +561,7 @@ fun HomeScreen(
                         },
                         contentPadding = PaddingValues(
                             start = 16.dp,
-                            end = 24.dp,
+                            end = 16.dp,
                             top = topContentInsetDp + 8.dp,
                             bottom = 8.dp
                         ),

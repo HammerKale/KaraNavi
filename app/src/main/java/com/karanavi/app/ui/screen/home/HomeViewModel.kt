@@ -60,11 +60,15 @@ enum class QuickFilter(val title: String) {
     VOCAL_SPLIT("原伴奏")
 }
 
-enum class SongSortOption(val title: String, val defaultAscending: Boolean) {
-    FAVORITE_ORDER("收藏顺序", defaultAscending = false),
-    SONG_NAME("歌曲名", defaultAscending = true),
-    CATEGORY("分类名", defaultAscending = true),
-    DURATION("时长", defaultAscending = true)
+enum class SongSortOption(
+    val title: String,
+    val chipTitle: String,
+    val defaultAscending: Boolean
+) {
+    FAVORITE_ORDER("收藏顺序", "默认", defaultAscending = false),
+    SONG_NAME("歌曲名", "曲名", defaultAscending = true),
+    CATEGORY("分类名", "分类", defaultAscending = true),
+    DURATION("时长", "时长", defaultAscending = true)
 }
 
 @Immutable

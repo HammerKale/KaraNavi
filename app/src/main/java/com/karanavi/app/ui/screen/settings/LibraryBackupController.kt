@@ -47,6 +47,10 @@ class LibraryBackupController(
         }
         .stateIn(scope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    fun clearFeedback() {
+        _importFeedback.value = null
+    }
+
     fun openFolderTrash(folder: FolderWithStats) {
         _trashFolderTarget.value = folder
     }

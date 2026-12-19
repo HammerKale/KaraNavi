@@ -61,6 +61,11 @@ class AiMaintenanceController(
     private val _isApplyingManualAi = MutableStateFlow(false)
     val isApplyingManualAi: StateFlow<Boolean> = _isApplyingManualAi.asStateFlow()
 
+    fun clearFeedback() {
+        _testFeedback.value = null
+        _manualAiFeedback.value = null
+    }
+
     fun saveAiConfig(apiKey: String, baseUrl: String, model: String) {
         preferencesStore.updateAiConfig(apiKey, baseUrl, model)
     }
