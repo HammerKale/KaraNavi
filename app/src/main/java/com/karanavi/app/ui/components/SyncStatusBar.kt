@@ -66,7 +66,7 @@ fun SyncBanner(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 8.dp),
+                .padding(top = 12.dp, bottom = 2.dp),
             shape = RoundedCornerShape(12.dp),
             color = containerColor
         ) {
