@@ -740,7 +740,7 @@ private fun AboutSectionHost(viewModel: SettingsViewModel) {
     val currentVersion = remember(context) {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull().orEmpty().ifBlank { "1.1.0" }
+        }.getOrNull().orEmpty().ifBlank { "1.1.1" }
     }
 
     fun openExternalUrl(url: String) {
