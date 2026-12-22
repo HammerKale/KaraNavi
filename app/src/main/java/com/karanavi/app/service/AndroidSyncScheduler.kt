@@ -29,4 +29,8 @@ class AndroidSyncScheduler(
             model = aiConfig.model
         )
     }
+
+    override fun cancelSync() {
+        SyncService.cancelSync(appContext)
+    }
 }

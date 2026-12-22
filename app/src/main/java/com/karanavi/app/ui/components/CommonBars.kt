@@ -1,6 +1,5 @@
 package com.karanavi.app.ui.components
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,9 +13,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.Cast
+import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -27,7 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -39,10 +40,45 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.karanavi.app.ui.util.LocalDlnaCastManager
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+
+@Composable
+fun CastTopBarIconButton(
+    defaultTint: Color = MaterialTheme.colorScheme.onSurfaceVariant
+) {
+    val castManager = LocalDlnaCastManager.current ?: return
+    val isCastActiveFlow = remember(castManager) {
+        castManager.castState
+            .map { it.selectedDevice != null || it.isCasting }
+            .distinctUntilChanged()
+    }
+    val isCastActive by isCastActiveFlow.collectAsStateWithLifecycle(initialValue = false)
+    IconButton(onClick = { castManager.openDevicePicker() }) {
+        Icon(
+            imageVector = if (isCastActive) {
+                Icons.Rounded.CastConnected
+            } else {
+                Icons.Outlined.Cast
+            },
+            contentDescription = "投屏设备",
+            tint = if (isCastActive) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                defaultTint
+            },
+            modifier = Modifier.size(22.dp)
+        )
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -139,6 +175,8 @@ fun EmptyStateView(
 
 @Composable
 fun AllFoldersReadOnlyDialog(
+    targetFolderTitle: String? = null,
+    onSwitchToTargetFolder: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -152,13 +190,34 @@ fun AllFoldersReadOnlyDialog(
         },
         title = { Text("当前为全部收藏夹汇总视图") },
         text = {
-            Text("全部收藏夹汇总视图仅支持浏览、点歌、收藏与加入歌单，如需编辑或删除条目，请先在顶部切换至单个收藏夹")
+            val detail = if (!targetFolderTitle.isNullOrBlank()) {
+                "全部收藏夹汇总视图仅支持浏览、点歌、收藏与加入歌单。该条目属于「$targetFolderTitle」，可直接切换过去继续编辑或删除。"
+            } else {
+                "全部收藏夹汇总视图仅支持浏览、点歌、收藏与加入歌单，如需编辑或删除条目，请先在顶部切换至单个收藏夹。"
+            }
+            Text(detail)
         },
         confirmButton = {
-            Button(onClick = onDismiss) {
-                Text("知道了")
+            if (onSwitchToTargetFolder != null) {
+                Button(onClick = {
+                    onDismiss()
+                    onSwitchToTargetFolder()
+                }) {
+                    Text("切换至所属收藏夹")
+                }
+            } else {
+                Button(onClick = onDismiss) {
+                    Text("知道了")
+                }
             }
-        }
+        },
+        dismissButton = if (onSwitchToTargetFolder != null) {
+            {
+                OutlinedButton(onClick = onDismiss) {
+                    Text("取消")
+                }
+            }
+        } else null
     )
 }
 
@@ -194,21 +253,22 @@ fun DeleteSongConfirmDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable(enabled = checkboxEnabled) {
-                                    removeFromRemote = !removeFromRemote
-                                }
-                                .padding(vertical = 2.dp),
+                                .toggleable(
+                                    value = removeFromRemote && checkboxEnabled,
+                                    enabled = checkboxEnabled,
+                                    role = Role.Checkbox,
+                                    onValueChange = { removeFromRemote = it }
+                                )
+                                .padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Checkbox(
                                 checked = removeFromRemote && checkboxEnabled,
-                                onCheckedChange = if (checkboxEnabled) {
-                                    { removeFromRemote = it }
-                                } else null,
+                                onCheckedChange = null,
                                 enabled = checkboxEnabled,
-                                modifier = Modifier.size(34.dp)
+                                modifier = Modifier.size(24.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(10.dp))
                             Text(
                                 text = "同时移出Bilibili原收藏夹",
                                 style = MaterialTheme.typography.bodyMedium,
@@ -224,7 +284,7 @@ fun DeleteSongConfirmDialog(
                                 text = "该视频包含多个分P曲目，仅删除当前分P时不会移出原收藏夹",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 40.dp)
+                                modifier = Modifier.padding(start = 34.dp)
                             )
                         }
                     }
@@ -241,7 +301,10 @@ fun DeleteSongConfirmDialog(
                         onConfirm()
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
+                )
             ) {
                 Text("确认删除")
             }

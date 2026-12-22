@@ -25,7 +25,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,16 +33,42 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.karanavi.app.data.db.dao.CategoryWithCount
 import com.karanavi.app.data.db.model.SongItem
 import com.karanavi.app.ui.common.LocalTabChromeController
 import com.karanavi.app.ui.components.AddToPlaylistSheet
+import com.karanavi.app.ui.components.CastTopBarIconButton
 import com.karanavi.app.ui.components.DeleteSongConfirmDialog
 import com.karanavi.app.ui.components.EmptyStateView
+import com.karanavi.app.ui.components.LocalBottomBarInset
 import com.karanavi.app.ui.components.SongEditSheet
 import com.karanavi.app.ui.components.SongListContent
 import com.karanavi.app.ui.util.BiliPlayerLauncher
 import com.karanavi.app.ui.util.LocalSongPlaybackLauncher
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+private fun formatPlayedTimeLabel(playedAtMs: Long?): String? {
+    if (playedAtMs == null || playedAtMs <= 0L) return null
+    val now = System.currentTimeMillis()
+    val diffMs = now - playedAtMs
+    if (diffMs < 60_000L) return "刚刚"
+
+    val calNow = Calendar.getInstance()
+    val calTarget = Calendar.getInstance().apply { timeInMillis = playedAtMs }
+    val timeFmt = SimpleDateFormat("HH:mm", Locale.US)
+    val sameYear = calNow.get(Calendar.YEAR) == calTarget.get(Calendar.YEAR)
+    val dayDiff = calNow.get(Calendar.DAY_OF_YEAR) - calTarget.get(Calendar.DAY_OF_YEAR)
+    return when {
+        sameYear && dayDiff == 0 -> "今天 ${timeFmt.format(Date(playedAtMs))}"
+        sameYear && dayDiff == 1 -> "昨天 ${timeFmt.format(Date(playedAtMs))}"
+        sameYear -> SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date(playedAtMs))
+        else -> SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(playedAtMs))
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -56,7 +81,9 @@ fun HistoryScreen(
     val context = LocalContext.current
     val playbackLauncher = LocalSongPlaybackLauncher.current
     val tabChrome = LocalTabChromeController.current
+    val bottomInset = LocalBottomBarInset.current
     val historySongs by viewModel.historySongs.collectAsStateWithLifecycle()
+    val playedAtMap by viewModel.playedAtMap.collectAsStateWithLifecycle()
 
     LaunchedEffect(tabChrome, listState) {
         tabChrome?.reportActiveListState(listState)
@@ -111,6 +138,7 @@ fun HistoryScreen(
                     }
                 },
                 actions = {
+                    CastTopBarIconButton()
                     if (historySongs.isNotEmpty()) {
                         IconButton(onClick = { showClearConfirm = true }) {
                             Icon(
@@ -131,7 +159,10 @@ fun HistoryScreen(
             EmptyStateView(
                 icon = Icons.Rounded.History,
                 title = "暂无唱K记录",
-                modifier = Modifier.padding(innerPadding)
+                subtitle = "点歌播放后会自动记录在这里",
+                modifier = Modifier
+                    .padding(innerPadding)
+                    .padding(bottom = bottomInset)
             )
         } else {
             SongListContent(
@@ -149,6 +180,7 @@ fun HistoryScreen(
                     Toast.makeText(context, "已删除点歌记录", Toast.LENGTH_SHORT).show()
                 },
                 onDeleteClick = { deletingSong = it },
+                extraMetaProvider = { song -> formatPlayedTimeLabel(playedAtMap[song.id]) },
                 listState = listState,
                 modifier = Modifier
                     .fillMaxSize()
@@ -169,7 +201,10 @@ fun HistoryScreen(
                         showClearConfirm = false
                         Toast.makeText(context, "已清空历史记录", Toast.LENGTH_SHORT).show()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
                 ) {
                     Text("清空")
                 }

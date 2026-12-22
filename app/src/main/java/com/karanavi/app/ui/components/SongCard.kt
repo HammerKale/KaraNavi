@@ -1,5 +1,16 @@
 package com.karanavi.app.ui.components
 
+import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -23,7 +34,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
@@ -41,6 +55,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -60,6 +76,7 @@ import com.karanavi.app.data.db.model.SongItem
 import com.karanavi.app.domain.model.SongLanguage
 import com.karanavi.app.ui.theme.StarGold
 import com.karanavi.app.ui.util.BiliPlayerLauncher
+import com.karanavi.app.ui.util.LocalDlnaCastManager
 
 private val SongCardShape = RoundedCornerShape(6.dp)
 private val SongPageBadgeShape = RoundedCornerShape(4.dp)
@@ -78,6 +95,9 @@ fun SongCard(
     onRemoveFromPlaylistClick: (() -> Unit)? = null,
     onRemoveFromHistoryClick: (() -> Unit)? = null,
     onDeleteClick: (() -> Unit)? = null,
+    onMoveUpClick: (() -> Unit)? = null,
+    onMoveDownClick: (() -> Unit)? = null,
+    extraMetaText: String? = null,
     allowEdit: Boolean = true,
     isSelectionMode: Boolean = false,
     isSelected: Boolean = false,
@@ -88,6 +108,8 @@ fun SongCard(
 ) {
     val context = LocalContext.current
     val showCover = LocalShowSongCovers.current
+    val defaultVocalTrack = LocalDefaultVocalTrack.current
+    val castManager = LocalDlnaCastManager.current
     var showMenu by remember { mutableStateOf(false) }
 
     val containerColor = if (isSelectionMode && isSelected) {
@@ -131,20 +153,46 @@ fun SongCard(
                     modifier = Modifier.size(44.dp)
                 )
             } else if (showCover) {
+                val coverPulseScale = remember(song.id) { Animatable(1f) }
+                var lastStarred by remember(song.id) { mutableStateOf(song.isStarred) }
+                LaunchedEffect(song.isStarred) {
+                    if (song.isStarred != lastStarred) {
+                        lastStarred = song.isStarred
+                        coverPulseScale.snapTo(1f)
+                        coverPulseScale.animateTo(
+                            targetValue = if (song.isStarred) 1.09f else 0.94f,
+                            animationSpec = tween(durationMillis = 100)
+                        )
+                        coverPulseScale.animateTo(
+                            targetValue = 1f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            )
+                        )
+                    }
+                }
+                val animatedBorderColor by animateColorAsState(
+                    targetValue = if (song.isStarred) {
+                        StarGold
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                    },
+                    animationSpec = tween(durationMillis = 180),
+                    label = "coverStarBorderColor"
+                )
                 Box(
                     modifier = Modifier
+                        .graphicsLayer {
+                            scaleX = coverPulseScale.value
+                            scaleY = coverPulseScale.value
+                        }
                         .size(width = 52.dp, height = 36.dp)
                         .clip(SongCardShape)
-                        .then(
-                            if (song.isStarred) {
-                                Modifier.border(1.2.dp, StarGold, SongCardShape)
-                            } else {
-                                Modifier.border(
-                                    0.5.dp,
-                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                                    SongCardShape
-                                )
-                            }
+                        .border(
+                            width = if (song.isStarred) 1.5.dp else 0.5.dp,
+                            color = animatedBorderColor,
+                            shape = SongCardShape
                         )
                         .semantics {
                             contentDescription = if (song.isStarred) "取消收藏" else "设为收藏"
@@ -159,11 +207,21 @@ fun SongCard(
                         placeholderIconSize = 16.dp,
                         modifier = Modifier.fillMaxSize()
                     )
-                    if (song.isStarred) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = song.isStarred,
+                        enter = scaleIn(
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        ) + fadeIn(tween(120)),
+                        exit = scaleOut(tween(120)) + fadeOut(tween(120)),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(2.dp)
+                    ) {
                         Box(
                             modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(2.dp)
                                 .size(16.dp)
                                 .clip(CircleShape)
                                 .background(Color.Black.copy(alpha = 0.68f)),
@@ -223,7 +281,7 @@ fun SongCard(
                     )
                 }
 
-                val subtitleText = remember(song.cleanArtist, song.minCategoryName, song.language) {
+                val subtitleText = remember(song.cleanArtist, song.minCategoryName, song.language, extraMetaText) {
                     buildString {
                         song.cleanArtist?.takeIf { it.isNotBlank() }?.let { append(it) }
                         song.minCategoryName?.takeIf { it.isNotBlank() }?.let {
@@ -231,6 +289,10 @@ fun SongCard(
                             append(it)
                         }
                         song.language?.takeIf { it.isNotBlank() && it != SongLanguage.MANDARIN.label }?.let {
+                            if (isNotEmpty()) append(" · ")
+                            append(it)
+                        }
+                        extraMetaText?.takeIf { it.isNotBlank() }?.let {
                             if (isNotEmpty()) append(" · ")
                             append(it)
                         }
@@ -300,6 +362,20 @@ fun SongCard(
                                 expanded = true,
                                 onDismissRequest = { showMenu = false }
                             ) {
+                                if (castManager != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("加入待唱队列") },
+                                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null) },
+                                        onClick = {
+                                            showMenu = false
+                                            castManager.enqueueSong(
+                                                song = song,
+                                                pageNum = resolveDefaultPlayPage(song, defaultVocalTrack)
+                                            )
+                                            Toast.makeText(context, "已加入待唱队列", Toast.LENGTH_SHORT).show()
+                                        }
+                                    )
+                                }
                                 DropdownMenuItem(
                                     text = { Text("跳转到Bilibili") },
                                     leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null) },
@@ -308,7 +384,7 @@ fun SongCard(
                                         BiliPlayerLauncher.openInBilibiliClient(
                                             context = context,
                                             song = song,
-                                            pageNumToPlay = resolveDefaultPlayPage(song)
+                                            pageNumToPlay = resolveDefaultPlayPage(song, defaultVocalTrack)
                                         )
                                     }
                                 )
@@ -319,6 +395,26 @@ fun SongCard(
                                         onClick = {
                                             showMenu = false
                                             onAddToPlaylistClick()
+                                        }
+                                    )
+                                }
+                                if (onMoveUpClick != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("上移一位") },
+                                        leadingIcon = { Icon(Icons.Rounded.ArrowUpward, contentDescription = null) },
+                                        onClick = {
+                                            showMenu = false
+                                            onMoveUpClick()
+                                        }
+                                    )
+                                }
+                                if (onMoveDownClick != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("下移一位") },
+                                        leadingIcon = { Icon(Icons.Rounded.ArrowDownward, contentDescription = null) },
+                                        onClick = {
+                                            showMenu = false
+                                            onMoveDownClick()
                                         }
                                     )
                                 }
@@ -390,7 +486,7 @@ fun SongCard(
                     onClick = onSelectAllParts,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                     shape = SongActionButtonShape,
-                    modifier = Modifier.height(28.dp)
+                    modifier = Modifier.height(30.dp)
                 ) {
                     Text(text = "选全P", style = MaterialTheme.typography.labelSmall)
                 }
@@ -416,7 +512,7 @@ private fun VocalTrackPill(
         modifier = Modifier.semantics { contentDescription = "播放$text" }
     ) {
         Box(
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(

@@ -11,13 +11,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.Add
@@ -52,13 +56,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -233,7 +237,7 @@ fun FolderSwitcherBox(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 400.dp),
+                            .weight(1f, fill = false),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         if (folders.size >= 2) {
@@ -449,6 +453,7 @@ fun AddFolderPreviewDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.imePadding(),
         shape = RoundedCornerShape(16.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         title = {
@@ -505,150 +510,157 @@ fun AddFolderPreviewDialog(
                         onRefresh = { onLoadAccountFolders(true) }
                     )
                 } else {
-                    Text(
-                        text = if (isBiliLoggedIn) {
-                            "粘贴公开收藏夹网页链接、ml编号或纯数字ID，先获取信息预览后再确认添加："
-                        } else {
-                            "粘贴公开收藏夹网页链接、ml编号或纯数字ID（在设置页登录Bilibili后可直接勾选导入自己创建的含私密收藏夹）："
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = inputText,
-                        onValueChange = {
-                            inputText = it
-                            if (preview != null || previewState.error != null) {
-                                onResetPreview()
-                            }
-                        },
-                        label = { Text("收藏夹链接或编号") },
-                        placeholder = { Text("例如：ml123456789") },
-                        isError = inputText.isNotBlank() && parsedId == null,
-                        supportingText = if (inputText.isNotBlank() && parsedId == null) {
-                            { Text("无法识别的收藏夹链接或编号") }
-                        } else null,
-                        shape = RoundedCornerShape(12.dp),
-                        maxLines = 2,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        val canFetch = parsedId != null && !previewState.isLoading
-                        FilledTonalButton(
-                            onClick = { onFetchPreview(inputText) },
-                            enabled = canFetch,
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                            modifier = Modifier.height(38.dp)
-                        ) {
-                            if (previewState.isLoading) {
-                                CircularProgressIndicator(
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "获取中...",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
+                        Text(
+                            text = if (isBiliLoggedIn) {
+                                "粘贴公开收藏夹网页链接、ml编号或纯数字ID，先获取信息预览后再确认添加："
                             } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.Search,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
+                                "粘贴公开收藏夹网页链接、ml编号或纯数字ID（在设置页登录Bilibili后可直接勾选导入自己创建的含私密收藏夹）："
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedTextField(
+                            value = inputText,
+                            onValueChange = {
+                                inputText = it
+                                if (preview != null || previewState.error != null) {
+                                    onResetPreview()
+                                }
+                            },
+                            label = { Text("收藏夹链接或编号") },
+                            placeholder = { Text("例如：ml123456789") },
+                            isError = inputText.isNotBlank() && parsedId == null,
+                            supportingText = if (inputText.isNotBlank() && parsedId == null) {
+                                { Text("无法识别的收藏夹链接或编号") }
+                            } else null,
+                            shape = RoundedCornerShape(12.dp),
+                            maxLines = 2,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            val canFetch = parsedId != null && !previewState.isLoading
+                            FilledTonalButton(
+                                onClick = { onFetchPreview(inputText) },
+                                enabled = canFetch,
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                modifier = Modifier.height(38.dp)
+                            ) {
+                                if (previewState.isLoading) {
+                                    CircularProgressIndicator(
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "获取中...",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "获取信息预览",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+
+                        if (!previewState.error.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
                                 Text(
-                                    text = "获取信息预览",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    softWrap = false
+                                    text = previewState.error,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.padding(10.dp)
                                 )
                             }
                         }
-                    }
 
-                    if (!previewState.error.isNullOrBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = previewState.error,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(10.dp)
-                            )
-                        }
-                    }
-
-                    if (preview != null) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            border = BorderStroke(
-                                0.5.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                        if (preview != null) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(
+                                    0.5.dp,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                                ),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    BiliCoverImage(
-                                        url = preview.cover,
-                                        contentDescription = "收藏夹封面",
-                                        widthPx = BiliCoverSize.THUMBNAIL_W,
-                                        heightPx = BiliCoverSize.THUMBNAIL_H,
-                                        placeholderIconSize = 22.dp,
-                                        modifier = Modifier
-                                            .size(width = 88.dp, height = 56.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                    )
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            text = preview.title.ifBlank { "收藏夹ml${preview.id}" },
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
+                                        BiliCoverImage(
+                                            url = preview.cover,
+                                            contentDescription = "收藏夹封面",
+                                            widthPx = BiliCoverSize.THUMBNAIL_W,
+                                            heightPx = BiliCoverSize.THUMBNAIL_H,
+                                            placeholderIconSize = 22.dp,
+                                            modifier = Modifier
+                                                .size(width = 88.dp, height = 56.dp)
+                                                .clip(RoundedCornerShape(8.dp))
                                         )
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = preview.title.ifBlank { "收藏夹ml${preview.id}" },
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "创建者: ${preview.upper?.name?.ifBlank { "未知" } ?: "未知"}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "ml${preview.id} · 视频数: ${preview.mediaCount}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    if (alreadyExists) {
                                         Text(
-                                            text = "创建者: ${preview.upper?.name?.ifBlank { "未知" } ?: "未知"}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "ml${preview.id} · 视频数: ${preview.mediaCount}",
+                                            text = "该收藏夹已在列表中，确认后将更新信息并同步",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = MaterialTheme.colorScheme.primary
                                         )
                                     }
-                                }
-                                if (alreadyExists) {
-                                    Text(
-                                        text = "该收藏夹已在列表中，确认后将更新信息并同步",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
                                 }
                             }
                         }
@@ -672,7 +684,11 @@ fun AddFolderPreviewDialog(
                     modifier = Modifier.height(40.dp)
                 ) {
                     Text(
-                        text = "导入并同步",
+                        text = if (selectedAccountFolderIds.isEmpty()) {
+                            "导入并同步"
+                        } else {
+                            "导入并同步 (${selectedAccountFolderIds.size})"
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         maxLines = 1,
                         softWrap = false
@@ -737,6 +753,7 @@ fun PostLoginFolderImportDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.imePadding(),
         title = { Text("导入我的Bilibili收藏夹") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -840,12 +857,27 @@ private fun AccountFolderPickerBody(
                     color = MaterialTheme.colorScheme.errorContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = accountFoldersState.error,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.padding(12.dp)
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = accountFoldersState.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(
+                            onClick = onRefresh,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(32.dp)
+                        ) {
+                            Text("重试", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
                 }
             }
             accountFoldersState.created.isEmpty() && accountFoldersState.collected.isEmpty() -> {
@@ -933,7 +965,12 @@ private fun AccountFolderSelectRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .clickable(enabled = !alreadyAdded, onClick = onToggle)
+            .toggleable(
+                value = alreadyAdded || selected,
+                enabled = !alreadyAdded,
+                role = Role.Checkbox,
+                onValueChange = { onToggle() }
+            )
     ) {
         Row(
             modifier = Modifier
@@ -943,7 +980,7 @@ private fun AccountFolderSelectRow(
         ) {
             Checkbox(
                 checked = alreadyAdded || selected,
-                onCheckedChange = if (alreadyAdded) null else { _ -> onToggle() },
+                onCheckedChange = null,
                 enabled = !alreadyAdded,
                 modifier = Modifier.size(34.dp)
             )
@@ -1047,13 +1084,17 @@ fun DeleteFolderConfirmDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable { deletePlaylistsAndHistory = !deletePlaylistsAndHistory }
+                        .toggleable(
+                            value = deletePlaylistsAndHistory,
+                            role = Role.Checkbox,
+                            onValueChange = { deletePlaylistsAndHistory = it }
+                        )
                         .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Checkbox(
                         checked = deletePlaylistsAndHistory,
-                        onCheckedChange = { deletePlaylistsAndHistory = it },
+                        onCheckedChange = null,
                         modifier = Modifier.size(34.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -1067,7 +1108,10 @@ fun DeleteFolderConfirmDialog(
         confirmButton = {
             Button(
                 onClick = { onConfirm(deletePlaylistsAndHistory) },
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
+                )
             ) {
                 Text("删除收藏夹")
             }
@@ -1096,7 +1140,10 @@ fun ClearFolderCacheConfirmDialog(
         confirmButton = {
             Button(
                 onClick = onConfirm,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
+                )
             ) {
                 Text("清空本收藏夹缓存")
             }

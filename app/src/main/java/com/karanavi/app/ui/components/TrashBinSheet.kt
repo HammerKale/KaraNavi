@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -17,7 +16,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.RestoreFromTrash
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
@@ -59,6 +57,7 @@ fun TrashBinSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showAllowResyncAllConfirm by remember { mutableStateOf(false) }
+    var showRestoreAllConfirm by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -87,12 +86,12 @@ fun TrashBinSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FilledTonalButton(
-                        onClick = onRestoreAll,
+                        onClick = { showRestoreAllConfirm = true },
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(38.dp)
+                            .height(40.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.RestoreFromTrash,
@@ -100,7 +99,7 @@ fun TrashBinSheet(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("全部恢复", style = MaterialTheme.typography.labelMedium)
+                        Text("全部恢复", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     OutlinedButton(
                         onClick = { showAllowResyncAllConfirm = true },
@@ -108,7 +107,7 @@ fun TrashBinSheet(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(38.dp)
+                            .height(40.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Sync,
@@ -116,7 +115,7 @@ fun TrashBinSheet(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("全部允许重拉", style = MaterialTheme.typography.labelMedium)
+                        Text("全部允许重拉", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -149,7 +148,7 @@ fun TrashBinSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 460.dp),
+                        .weight(1f, fill = false),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(bottom = 24.dp)
                 ) {
@@ -201,27 +200,29 @@ fun TrashBinSheet(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                IconButton(
-                                    onClick = { onRestoreSong(song) },
-                                    modifier = Modifier.size(38.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.RestoreFromTrash,
-                                        contentDescription = "恢复到曲库",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { onAllowResyncSong(song) },
-                                    modifier = Modifier.size(38.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = "移除屏蔽，允许下次同步重新拉取",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    IconButton(
+                                        onClick = { onRestoreSong(song) },
+                                        modifier = Modifier.size(44.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.RestoreFromTrash,
+                                            contentDescription = "恢复到曲库",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onAllowResyncSong(song) },
+                                        modifier = Modifier.size(44.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Sync,
+                                            contentDescription = "移除屏蔽，允许下次同步重新拉取",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -229,6 +230,29 @@ fun TrashBinSheet(
                 }
             }
         }
+    }
+
+    if (showRestoreAllConfirm) {
+        AlertDialog(
+            onDismissRequest = { showRestoreAllConfirm = false },
+            title = { Text("恢复回收站全部 ${trashSongs.size} 首曲目？") },
+            text = { Text("所有被屏蔽的曲目将重新回到「$folderTitle」曲库列表中。") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showRestoreAllConfirm = false
+                        onRestoreAll()
+                    }
+                ) {
+                    Text("确认恢复")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showRestoreAllConfirm = false }) {
+                    Text("取消")
+                }
+            }
+        )
     }
 
     if (showAllowResyncAllConfirm) {
@@ -244,7 +268,10 @@ fun TrashBinSheet(
                         showAllowResyncAllConfirm = false
                         onAllowResyncAll()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
                 ) {
                     Text("确认清空")
                 }

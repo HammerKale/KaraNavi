@@ -90,7 +90,17 @@ object AllFoldersAggregator {
                 }
             }
             if (bestRank != null) {
-                result.addAll(bestRank.songs)
+                val starredPages = HashSet<Int>()
+                for (s in songsForBvid) {
+                    if (s.isStarred) starredPages.add(s.pageNum)
+                }
+                if (starredPages.isEmpty()) {
+                    result.addAll(bestRank.songs)
+                } else {
+                    for (s in bestRank.songs) {
+                        result.add(if (!s.isStarred && s.pageNum in starredPages) s.copy(isStarred = true) else s)
+                    }
+                }
             }
         }
 

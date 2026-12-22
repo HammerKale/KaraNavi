@@ -1,6 +1,7 @@
 package com.karanavi.app.ui.screen.settings
 
 import com.karanavi.app.domain.model.QrPollOutcome
+import com.karanavi.app.domain.model.UserErrorFormatter
 import com.karanavi.app.data.repository.BiliAuthRepository
 import com.karanavi.app.ui.components.QrLoginUiState
 import kotlinx.coroutines.CoroutineScope
@@ -61,7 +62,7 @@ class BiliAccountController(
             val qrResult = authRepository.generateQrCode()
             val qrData = qrResult.getOrElse { err ->
                 _qrLoginState.value = QrLoginUiState(
-                    errorText = "生成二维码失败：${err.message ?: "网络异常"}"
+                    errorText = "生成二维码失败：${UserErrorFormatter.format(err, "网络异常，请稍后重试")}"
                 )
                 return@launch
             }
@@ -72,10 +73,25 @@ class BiliAccountController(
                 statusText = "等待扫码或点击下方唤起Bilibili客户端确认..."
             )
 
+            var consecutiveFailures = 0
             while (isActive) {
                 delay(2_000L)
                 val pollResult = authRepository.pollQrCode(qrData.qrcodeKey)
-                val outcome = pollResult.getOrNull() ?: continue
+                val outcome = pollResult.getOrNull()
+                if (outcome == null) {
+                    consecutiveFailures++
+                    if (consecutiveFailures >= MAX_CONSECUTIVE_POLL_FAILURES) {
+                        val errMsg = pollResult.exceptionOrNull()?.let {
+                            UserErrorFormatter.format(it, "网络连接不稳定")
+                        } ?: "网络连接不稳定"
+                        _qrLoginState.value = _qrLoginState.value.copy(
+                            errorText = "轮询扫码状态失败（$errMsg），请检查网络后刷新重试"
+                        )
+                        break
+                    }
+                    continue
+                }
+                consecutiveFailures = 0
                 when (outcome) {
                     QrPollOutcome.WaitingScan -> {
                         _qrLoginState.value = _qrLoginState.value.copy(
@@ -100,7 +116,7 @@ class BiliAccountController(
                     }
                     is QrPollOutcome.Failed -> {
                         _qrLoginState.value = _qrLoginState.value.copy(
-                            errorText = outcome.message
+                            errorText = UserErrorFormatter.formatMessage(outcome.message, "扫码授权失败，请重试")
                         )
                         break
                     }
@@ -120,7 +136,7 @@ class BiliAccountController(
                             },
                             onFailure = { err ->
                                 _qrLoginState.value = _qrLoginState.value.copy(
-                                    errorText = err.message ?: "扫码成功但校验登录态失败"
+                                    errorText = UserErrorFormatter.format(err, "扫码成功但校验登录态失败")
                                 )
                             }
                         )
@@ -150,21 +166,24 @@ class BiliAccountController(
         scope.launch {
             _isVerifyingCookie.value = true
             _cookieVerifyError.value = null
-            val result = authRepository.verifyAndApplyCookie(normalized)
-            _isVerifyingCookie.value = false
-            result.fold(
-                onSuccess = { summary ->
-                    onAuthChanged()
-                    _accountFeedback.value = TestFeedback(
-                        isSuccess = true,
-                        message = "Cookie验证通过：$summary"
-                    )
-                    onSuccess(summary)
-                },
-                onFailure = { err ->
-                    _cookieVerifyError.value = err.message ?: "Cookie验证失败，请检查是否有效或过期"
-                }
-            )
+            try {
+                val result = authRepository.verifyAndApplyCookie(normalized)
+                result.fold(
+                    onSuccess = { summary ->
+                        onAuthChanged()
+                        _accountFeedback.value = TestFeedback(
+                            isSuccess = true,
+                            message = "Cookie验证通过：$summary"
+                        )
+                        onSuccess(summary)
+                    },
+                    onFailure = { err ->
+                        _cookieVerifyError.value = UserErrorFormatter.format(err, "Cookie验证失败，请检查是否有效或过期")
+                    }
+                )
+            } finally {
+                _isVerifyingCookie.value = false
+            }
         }
     }
 
@@ -180,5 +199,9 @@ class BiliAccountController(
 
     fun clear() {
         qrPollJob?.cancel()
+    }
+
+    companion object {
+        private const val MAX_CONSECUTIVE_POLL_FAILURES = 5
     }
 }

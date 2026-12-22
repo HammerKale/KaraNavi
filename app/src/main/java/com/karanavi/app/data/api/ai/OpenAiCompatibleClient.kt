@@ -155,7 +155,13 @@ class OpenAiCompatibleClient(
         httpClient.newCall(request).awaitResponse().use { response ->
             val responseBody = response.body?.string() ?: return null
             if (!response.isSuccessful) {
-                throw IllegalStateException("AI服务调用失败HTTP ${response.code}: $responseBody")
+                throw IllegalStateException(
+                    com.karanavi.app.domain.model.UserErrorFormatter.formatHttpError(
+                        statusCode = response.code,
+                        rawBody = responseBody,
+                        contextLabel = "AI 服务调用"
+                    )
+                )
             }
             val parsed = json.decodeFromString(ChatCompletionResponse.serializer(), responseBody)
             return parsed.choices?.firstOrNull()?.message?.content
@@ -198,7 +204,15 @@ class OpenAiCompatibleClient(
                 if (response.isSuccessful) {
                     Result.success(latency)
                 } else {
-                    Result.failure(IllegalStateException("HTTP ${response.code}: $body"))
+                    Result.failure(
+                        IllegalStateException(
+                            com.karanavi.app.domain.model.UserErrorFormatter.formatHttpError(
+                                statusCode = response.code,
+                                rawBody = body,
+                                contextLabel = "连通性检测"
+                            )
+                        )
+                    )
                 }
             }
         } catch (e: CancellationException) {
@@ -231,7 +245,15 @@ class OpenAiCompatibleClient(
                     val modelNames = parsed.data?.map { it.id.removePrefix("models/") }?.distinct()?.sorted() ?: emptyList()
                     Result.success(modelNames)
                 } else {
-                    Result.failure(IllegalStateException("HTTP ${response.code}: $body"))
+                    Result.failure(
+                        IllegalStateException(
+                            com.karanavi.app.domain.model.UserErrorFormatter.formatHttpError(
+                                statusCode = response.code,
+                                rawBody = body,
+                                contextLabel = "模型列表获取"
+                            )
+                        )
+                    )
                 }
             }
         } catch (e: CancellationException) {

@@ -39,10 +39,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -55,11 +51,15 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
 import com.karanavi.app.cast.DlnaCastManager
 import com.karanavi.app.ui.common.LocalTabChromeController
 import com.karanavi.app.ui.common.TabChromeController
+import com.karanavi.app.ui.components.CastControlSheet
 import com.karanavi.app.ui.components.CastStatusBanner
 import com.karanavi.app.ui.components.DlnaDevicePickerSheet
 import com.karanavi.app.ui.components.LocalBottomBarInset
@@ -75,6 +75,7 @@ import com.karanavi.app.ui.screen.settings.SettingsScreen
 import com.karanavi.app.ui.screen.settings.SettingsViewModel
 import com.karanavi.app.ui.util.AppTransitions
 import com.karanavi.app.ui.util.BiliPlayerLauncher
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 enum class MainTab(val label: String, val icon: ImageVector) {
     HOME("点歌", Icons.Rounded.LibraryMusic),
@@ -94,17 +95,25 @@ fun MainScreen(
     castManager: DlnaCastManager? = null
 ) {
     var currentTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
-    val backStack = remember { mutableStateListOf<AppRoute>(AppRoute.MainTabs) }
+    var isSettingsOpen by rememberSaveable { mutableStateOf(false) }
+    val backStack = remember {
+        mutableStateListOf<AppRoute>().apply {
+            add(AppRoute.MainTabs)
+            if (isSettingsOpen) add(AppRoute.Settings)
+        }
+    }
 
     fun pushRoute(route: AppRoute) {
         if (backStack.lastOrNull() != route) {
             backStack.add(route)
+            if (route is AppRoute.Settings) isSettingsOpen = true
         }
     }
 
     fun popRoute() {
         if (backStack.size > 1) {
-            backStack.removeAt(backStack.lastIndex)
+            val removed = backStack.removeAt(backStack.lastIndex)
+            if (removed is AppRoute.Settings) isSettingsOpen = false
         }
     }
 
@@ -163,7 +172,8 @@ private fun DlnaDevicePickerHost(castManager: DlnaCastManager) {
         onSelectCastQuality = { pref -> castManager.setCastQualityPreference(pref) },
         onScanClick = { castManager.scanDevices() },
         onSelectDevice = { device -> castManager.selectDevice(device) },
-        onAddManualDevice = { name, url -> castManager.addManualDevice(name, url) },
+        onAddManualDevice = { name, url, onResult -> castManager.addManualDevice(name, url, onResult) },
+        onClearManualError = { castManager.clearManualEntryError() },
         onDismiss = { castManager.dismissDevicePicker() }
     )
 }
@@ -172,26 +182,57 @@ private fun DlnaDevicePickerHost(castManager: DlnaCastManager) {
 private fun CastStatusBannerHost(
     castManager: DlnaCastManager,
     hideFractionState: State<Float>,
-    bannerSlideDistancePx: Float
+    bannerSlideDistancePx: Float,
+    onHeightChanged: (Int) -> Unit
 ) {
     val context = LocalContext.current
     val castState by castManager.castState.collectAsStateWithLifecycle()
+    var showControlSheet by remember { mutableStateOf(false) }
+
     CastStatusBanner(
         castState = castState,
         onTogglePauseResume = { castManager.togglePauseResume() },
         onStop = { castManager.stopCast() },
-        onOpenDevicePicker = { castManager.openDevicePicker() },
+        onSwitchVocalTrack = { castManager.switchVocalTrack() },
+        onPlayNext = { castManager.playNextInQueue() },
+        onRetryCast = { castManager.retryLastCast() },
+        onOpenController = { showControlSheet = true },
+        onOpenDevicePicker = { castManager.openDevicePicker(autoScan = true, carryFailedSong = true) },
         onFallbackBilibili = { song, pageNum ->
+            castManager.stopCast()
             BiliPlayerLauncher.openInBilibiliClient(context, song, pageNum)
         },
         onDismissFeedback = { castManager.clearFeedback() },
         modifier = Modifier
             .fillMaxWidth()
+            .onSizeChanged { size -> onHeightChanged(size.height) }
             .graphicsLayer {
                 translationY = hideFractionState.value * bannerSlideDistancePx
             }
             .padding(horizontal = 12.dp, vertical = 6.dp)
     )
+
+    if (showControlSheet) {
+        CastControlSheet(
+            castState = castState,
+            onTogglePauseResume = { castManager.togglePauseResume() },
+            onStop = { castManager.stopCast() },
+            onSwitchVocalTrack = { castManager.switchVocalTrack() },
+            onSeekTo = { castManager.seekTo(it) },
+            onSetVolume = { castManager.setVolume(it) },
+            onToggleMute = { castManager.toggleMute() },
+            onPlayNext = { castManager.playNextInQueue() },
+            onMoveQueueItemToTop = { castManager.moveQueueItemToTop(it) },
+            onRemoveFromQueue = { castManager.removeFromQueue(it) },
+            onClearQueue = { castManager.clearQueue() },
+            onOpenDevicePicker = { castManager.openDevicePicker(autoScan = true, carryFailedSong = false) },
+            onFallbackBilibili = { song, pageNum ->
+                castManager.stopCast()
+                BiliPlayerLauncher.openInBilibiliClient(context, song, pageNum)
+            },
+            onDismiss = { showControlSheet = false }
+        )
+    }
 }
 
 @Composable
@@ -226,7 +267,7 @@ private fun MainTabsShell(
     LaunchedEffect(currentTab, chromeController.showBottomBarSignal) {
         isBottomBarVisible = true
         scrollDeltaHolder.value = 0f
-        if (currentTab != MainTab.HOME) {
+        if (currentTab != MainTab.HOME && currentTab != MainTab.CATEGORY) {
             chromeController.setBottomBarSuppressed(false)
         }
     }
@@ -275,12 +316,14 @@ private fun MainTabsShell(
     val navBarInsetDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val navBarInsetPx = with(density) { navBarInsetDp.toPx() }
     var navBarHeightPx by remember { mutableFloatStateOf(with(density) { 80.dp.toPx() } + navBarInsetPx) }
+    var castBannerHeightPx by remember { mutableIntStateOf(0) }
     val bottomBarHideFractionState = animateFloatAsState(
         targetValue = if (showBottomBar) 0f else 1f,
         animationSpec = tween(durationMillis = 220),
         label = "bottomBarHideFraction"
     )
-    val bottomOverlayInsetDp = 80.dp + navBarInsetDp
+    val castBannerInsetDp = with(density) { castBannerHeightPx.toDp() }
+    val bottomOverlayInsetDp = 80.dp + navBarInsetDp + castBannerInsetDp
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -356,7 +399,10 @@ private fun MainTabsShell(
                     CastStatusBannerHost(
                         castManager = castManager,
                         hideFractionState = bottomBarHideFractionState,
-                        bannerSlideDistancePx = (navBarHeightPx - navBarInsetPx).coerceAtLeast(0f)
+                        bannerSlideDistancePx = (navBarHeightPx - navBarInsetPx).coerceAtLeast(0f),
+                        onHeightChanged = { h ->
+                            if (h != castBannerHeightPx) castBannerHeightPx = h
+                        }
                     )
                 }
                 NavigationBar(

@@ -71,6 +71,9 @@ interface PlaylistDao {
     @Query("DELETE FROM playlist_songs WHERE playlistId = :playlistId AND songId = :songId")
     suspend fun removeSongFromPlaylist(playlistId: Long, songId: Long)
 
+    @Query("UPDATE playlist_songs SET sortOrder = :sortOrder WHERE playlistId = :playlistId AND songId = :songId")
+    suspend fun updateSongSortOrder(playlistId: Long, songId: Long, sortOrder: Int)
+
     @Query("""
         SELECT 
             s.id, s.mediaId, s.bvid, s.pageNum, s.cid, s.partTitle, s.duration,

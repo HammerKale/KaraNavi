@@ -141,6 +141,7 @@ fun HomeScreen(
     val songs by viewModel.songs.collectAsStateWithLifecycle()
     val bvidCounts by viewModel.bvidCounts.collectAsStateWithLifecycle()
     val pendingConfirmCount by viewModel.pendingConfirmCount.collectAsStateWithLifecycle()
+    val trashSongsForUtility by viewModel.trashSongs.collectAsStateWithLifecycle()
     val selectedFilter by viewModel.selectedFilter.collectAsStateWithLifecycle()
     val selectedLanguage by viewModel.selectedLanguage.collectAsStateWithLifecycle()
     val sortState by viewModel.sortState.collectAsStateWithLifecycle()
@@ -166,7 +167,7 @@ fun HomeScreen(
     var editingSong by remember { mutableStateOf<SongItem?>(null) }
     var editingSongCategoryIds by remember { mutableStateOf<List<Long>>(emptyList()) }
     var deletingSong by remember { mutableStateOf<SongItem?>(null) }
-    var showReadOnlyEditDialog by remember { mutableStateOf(false) }
+    var readOnlyTargetSong by remember { mutableStateOf<SongItem?>(null) }
     var playlistTargetSongIds by remember { mutableStateOf<List<Long>?>(null) }
     var showBatchEditSheet by remember { mutableStateOf(false) }
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
@@ -365,32 +366,53 @@ fun HomeScreen(
                     .fillMaxWidth()
                     .clipToBounds()
             ) {
-                if (songs.isEmpty() && !syncState.isSyncing && !showInPlaceBiliSearch) {
+                if (songs.isEmpty() && syncState.isSyncing && !showInPlaceBiliSearch) {
+                    val bottomInset = LocalBottomBarInset.current
+                    EmptyStateView(
+                        icon = Icons.Outlined.Sync,
+                        title = "正在同步收藏夹曲库...",
+                        subtitle = syncState.message.ifBlank { "请稍候，同步完成后曲目将自动展示" },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = topContentInsetDp, bottom = bottomInset)
+                    )
+                } else if (songs.isEmpty() && !syncState.isSyncing && !showInPlaceBiliSearch) {
                     val currentQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
                     val bottomInset = LocalBottomBarInset.current
                     val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+                    val hasActiveFilters = currentQuery.isNotEmpty() || selectedFilter != QuickFilter.ALL || selectedLanguage != null
                     EmptyStateView(
                         icon = Icons.Rounded.LibraryMusic,
-                        title = if (currentQuery.isNotEmpty() || selectedFilter != QuickFilter.ALL || selectedLanguage != null) {
+                        title = if (hasActiveFilters) {
                             "未找到匹配曲目"
                         } else {
                             "曲库为空"
                         },
-                        subtitle = if (currentQuery.isEmpty() && selectedFilter == QuickFilter.ALL && selectedLanguage == null) {
+                        subtitle = if (!hasActiveFilters) {
                             when {
                                 folders.isEmpty() -> "点击顶部方框或右上角同步按钮新增Bilibili收藏夹"
-                                isAllFoldersMode -> "当前汇总视图下暂无曲目，请切换单个收藏夹进行同步"
+                                isAllFoldersMode -> "当前汇总视图下暂无曲目，可点击右上角同步全部收藏夹"
                                 else -> "点击右上角同步按钮拉取Bilibili收藏夹"
                             }
                         } else {
-                            "尝试更换搜索关键词或筛选条件"
+                            "尝试更换搜索关键词或重置筛选条件"
                         },
-                        actionContent = if (currentQuery.isNotBlank() && !isSelectionMode) {
+                        actionContent = if (hasActiveFilters && !isSelectionMode) {
                             {
-                                BiliSearchPromptCard(
-                                    isSearching = biliSearchState.isSearching,
-                                    onSearchClick = viewModel::triggerBiliSearch
-                                )
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    OutlinedButton(onClick = viewModel::resetFilters) {
+                                        Text("重置筛选")
+                                    }
+                                    if (currentQuery.isNotBlank()) {
+                                        BiliSearchPromptCard(
+                                            isSearching = biliSearchState.isSearching,
+                                            onSearchClick = viewModel::triggerBiliSearch
+                                        )
+                                    }
+                                }
                             }
                         } else null,
                         modifier = Modifier
@@ -537,7 +559,7 @@ fun HomeScreen(
                         onStarClick = viewModel::toggleStarred,
                         onEditClick = { song ->
                             if (isAllFoldersMode) {
-                                showReadOnlyEditDialog = true
+                                readOnlyTargetSong = song
                             } else {
                                 editingSong = song
                             }
@@ -545,7 +567,7 @@ fun HomeScreen(
                         onAddToPlaylistClick = { song -> playlistTargetSongIds = listOf(song.id) },
                         onDeleteClick = { song ->
                             if (isAllFoldersMode) {
-                                showReadOnlyEditDialog = true
+                                readOnlyTargetSong = song
                             } else {
                                 deletingSong = song
                             }
@@ -620,6 +642,7 @@ fun HomeScreen(
                     SyncBanner(
                         syncState = syncState,
                         onDismiss = { viewModel.dismissSyncFeedback() },
+                        onCancel = { viewModel.cancelSync() },
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
 
@@ -629,13 +652,17 @@ fun HomeScreen(
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
 
-                    // 数量统计 + 重复提示 + 随机/多选工具栏在搜索区收起后精准停靠在顶栏下方
+                    // 数量统计 + 重复提示/回收站 + 搜B站/随机/多选工具栏
                     HomeUtilityBar(
                         songCount = songs.size,
                         pendingConfirmCount = if (!isSelectionMode && !isAllFoldersMode) pendingConfirmCount else 0,
+                        trashCount = if (!isSelectionMode && !isAllFoldersMode) trashSongsForUtility.size else 0,
                         isSelectionMode = isSelectionMode,
                         canToggleSelection = !isAllFoldersMode,
+                        showQuickBiliSearch = isSearchQueryNotBlank && !showInPlaceBiliSearch,
                         onDuplicateClick = { showDuplicateSheet = true },
+                        onTrashClick = { showTrashSheet = true },
+                        onQuickBiliSearch = viewModel::triggerBiliSearch,
                         onRandomPlay = {
                             val picked = pickNextRandomSong(songs)
                             if (picked != null) {
@@ -651,8 +678,20 @@ fun HomeScreen(
         }
     }
 
-    if (showReadOnlyEditDialog) {
-        AllFoldersReadOnlyDialog(onDismiss = { showReadOnlyEditDialog = false })
+    readOnlyTargetSong?.let { targetSong ->
+        val ownerFolder = remember(targetSong.mediaId, folders) {
+            folders.firstOrNull { it.mediaId == targetSong.mediaId }
+        }
+        AllFoldersReadOnlyDialog(
+            targetFolderTitle = ownerFolder?.title?.ifBlank { "ml${targetSong.mediaId}" },
+            onSwitchToTargetFolder = if (targetSong.mediaId > 0L) {
+                {
+                    viewModel.selectFolder(targetSong.mediaId)
+                    Toast.makeText(context, "已切换至所属收藏夹", Toast.LENGTH_SHORT).show()
+                }
+            } else null,
+            onDismiss = { readOnlyTargetSong = null }
+        )
     }
 
     BiliSearchPreviewHost(
@@ -695,9 +734,9 @@ fun HomeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = if (batchRemoveRemote && canRemoveRemote) {
-                            "将从本地曲库永久删除所选的 ${selectedSongIds.size} 首条目、移出歌单与点歌历史，并同步从Bilibili原收藏夹移出已全选分P的视频"
+                            "将从本地曲库删除所选的 ${selectedSongIds.size} 首条目、移出歌单与点歌历史，并同步从Bilibili原收藏夹移出已全选所有有效分P的视频"
                         } else {
-                            "将从本地曲库中永久删除所选的 ${selectedSongIds.size} 首条目，并同步移出相关歌单与播放历史（不会影响Bilibili原收藏夹）"
+                            "将从本地曲库中删除所选的 ${selectedSongIds.size} 首条目，并同步移出相关歌单与播放历史（不会影响Bilibili原收藏夹）"
                         }
                     )
                     if (canRemoveRemote) {
@@ -707,25 +746,25 @@ fun HomeScreen(
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
                                     .clickable { batchRemoveRemote = !batchRemoveRemote }
-                                    .padding(vertical = 2.dp),
+                                    .padding(vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Checkbox(
                                     checked = batchRemoveRemote,
-                                    onCheckedChange = { batchRemoveRemote = it },
-                                    modifier = Modifier.size(34.dp)
+                                    onCheckedChange = null,
+                                    modifier = Modifier.size(24.dp)
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
                                 Text(
                                     text = "同时移出Bilibili原收藏夹",
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                             }
                             Text(
-                                text = "不会删除多P视频",
+                                text = "多P视频仅在全部有效分P均被选中时才会移出原收藏夹，仅删除部分分P时会自动跳过",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 40.dp)
+                                modifier = Modifier.padding(start = 34.dp)
                             )
                         }
                     }
@@ -740,7 +779,10 @@ fun HomeScreen(
                             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
                 ) {
                     Text("确认删除")
                 }

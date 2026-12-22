@@ -141,7 +141,7 @@ class AppContainer(
     }
 
     val songRepository: SongRepository by lazy {
-        SongRepository(db = database)
+        SongRepository(db = database, preferencesStore = preferencesStore)
     }
 
     val categoryRepository: CategoryRepository by lazy {
@@ -166,6 +166,7 @@ class AppContainer(
             folderRepository = folderRepository,
             songRepository = songRepository,
             categoryRepository = categoryRepository,
+            preferencesStore = preferencesStore,
             catalogProvider = { customCatalogRepository.getMergedCatalog() },
             onPossibleAuthError = { authRepository.verifyBiliLoginSilently(force = true) }
         )

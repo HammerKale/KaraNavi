@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
@@ -19,18 +19,32 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.karanavi.app.data.db.model.SongItem
+import com.karanavi.app.domain.model.DefaultVocalTrack
 
 /**
- * 底部叠加导航栏的安全预留高度，避免内容被底部栏遮挡且滚动隐藏底栏时无需重测列表。
+ * 底部叠加导航栏与投屏条的安全预留高度，避免内容被底部栏遮挡且滚动隐藏底栏时无需重测列表。
  */
 val LocalBottomBarInset = compositionLocalOf { 0.dp }
 
 /**
- * 计算点击曲目卡片（歌曲名）时的默认播放分P：
- * 存在伴奏/原唱双版本时默认跳转原唱分P；其余曲目按常规默认分P播放。
+ * 双音轨歌曲点击整行时的默认播放音轨偏好（默认原唱，可在设置页切换）。
  */
-fun resolveDefaultPlayPage(song: SongItem): Int? =
-    if (song.hasVocalVariants) song.onVocalPageNum ?: song.pageNum else null
+val LocalDefaultVocalTrack = compositionLocalOf { DefaultVocalTrack.ON_VOCAL }
+
+/**
+ * 计算点击曲目卡片（歌曲名）时的默认播放分P：
+ * 存在伴奏/原唱双版本时按用户偏好（默认原唱）选择对应分P；其余曲目按常规默认分P播放。
+ */
+fun resolveDefaultPlayPage(
+    song: SongItem,
+    defaultVocalTrack: DefaultVocalTrack = DefaultVocalTrack.ON_VOCAL
+): Int? {
+    if (!song.hasVocalVariants) return null
+    return when (defaultVocalTrack) {
+        DefaultVocalTrack.ON_VOCAL -> song.onVocalPageNum ?: song.pageNum
+        DefaultVocalTrack.OFF_VOCAL -> song.offVocalPageNum ?: song.pageNum
+    }
+}
 
 /**
  * 按曲目主键去重并保持原有顺序，避免 LazyColumn 使用 song.id 作为 key 时因重复条目崩溃。
@@ -50,6 +64,9 @@ fun SongListContent(
     onRemoveFromPlaylistClick: ((SongItem) -> Unit)? = null,
     onRemoveFromHistoryClick: ((SongItem) -> Unit)? = null,
     onDeleteClick: ((SongItem) -> Unit)? = null,
+    onMoveUpClick: ((SongItem) -> Unit)? = null,
+    onMoveDownClick: ((SongItem) -> Unit)? = null,
+    extraMetaProvider: ((SongItem) -> String?)? = null,
     allowEdit: Boolean = true,
     isSelectionMode: Boolean = false,
     selectedSongIds: Set<Long> = emptySet(),
@@ -64,6 +81,7 @@ fun SongListContent(
 ) {
     val uniqueSongs = remember(songs) { deduplicateSongsById(songs) }
     val bottomInset = LocalBottomBarInset.current
+    val defaultVocalTrack = LocalDefaultVocalTrack.current
     val layoutDirection = LocalLayoutDirection.current
     val resolvedPadding = remember(contentPadding, bottomInset, layoutDirection) {
         if (bottomInset == 0.dp) {
@@ -93,36 +111,39 @@ fun SongListContent(
             contentPadding = resolvedPadding,
             verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-        items(
-            items = uniqueSongs,
-            key = { it.id },
-            contentType = { song ->
-                (if (isSelectionMode) 4 else 0) or
-                    (if (song.hasVocalVariants) 1 else 0) or
-                    (if (song.pageCount > 1) 2 else 0)
+            itemsIndexed(
+                items = uniqueSongs,
+                key = { _, song -> song.id },
+                contentType = { _, song ->
+                    (if (isSelectionMode) 4 else 0) or
+                        (if (song.hasVocalVariants) 1 else 0) or
+                        (if (song.pageCount > 1) 2 else 0)
+                }
+            ) { index, song ->
+                val defaultPlayPage = resolveDefaultPlayPage(song, defaultVocalTrack)
+                SongCard(
+                    song = song,
+                    onPlayDefault = { onPlaySong(song, defaultPlayPage) },
+                    onPlayOffVocal = { onPlaySong(song, song.offVocalPageNum ?: song.pageNum) },
+                    onPlayOnVocal = { onPlaySong(song, song.onVocalPageNum ?: song.pageNum) },
+                    onStarClick = { onStarClick(song) },
+                    onEditClick = { onEditClick(song) },
+                    onAddToPlaylistClick = onAddToPlaylistClick?.let { handler -> { handler(song) } },
+                    onRemoveFromPlaylistClick = onRemoveFromPlaylistClick?.let { handler -> { handler(song) } },
+                    onRemoveFromHistoryClick = onRemoveFromHistoryClick?.let { handler -> { handler(song) } },
+                    onDeleteClick = onDeleteClick?.let { handler -> { handler(song) } },
+                    onMoveUpClick = if (onMoveUpClick != null && index > 0) ({ onMoveUpClick(song) }) else null,
+                    onMoveDownClick = if (onMoveDownClick != null && index < uniqueSongs.lastIndex) ({ onMoveDownClick(song) }) else null,
+                    extraMetaText = extraMetaProvider?.invoke(song),
+                    allowEdit = allowEdit,
+                    isSelectionMode = isSelectionMode,
+                    isSelected = selectedSongIds.contains(song.id),
+                    onToggleSelect = { onToggleSelect(song.id) },
+                    showSelectAllParts = (bvidCounts[song.bvid] ?: 0) > 1,
+                    onSelectAllParts = { onSelectAllParts(song.bvid) }
+                )
             }
-        ) { song ->
-            val defaultPlayPage = resolveDefaultPlayPage(song)
-            SongCard(
-                song = song,
-                onPlayDefault = { onPlaySong(song, defaultPlayPage) },
-                onPlayOffVocal = { onPlaySong(song, song.offVocalPageNum ?: song.pageNum) },
-                onPlayOnVocal = { onPlaySong(song, song.onVocalPageNum ?: song.pageNum) },
-                onStarClick = { onStarClick(song) },
-                onEditClick = { onEditClick(song) },
-                onAddToPlaylistClick = onAddToPlaylistClick?.let { handler -> { handler(song) } },
-                onRemoveFromPlaylistClick = onRemoveFromPlaylistClick?.let { handler -> { handler(song) } },
-                onRemoveFromHistoryClick = onRemoveFromHistoryClick?.let { handler -> { handler(song) } },
-                onDeleteClick = onDeleteClick?.let { handler -> { handler(song) } },
-                allowEdit = allowEdit,
-                isSelectionMode = isSelectionMode,
-                isSelected = selectedSongIds.contains(song.id),
-                onToggleSelect = { onToggleSelect(song.id) },
-                showSelectAllParts = (bvidCounts[song.bvid] ?: 0) > 1,
-                onSelectAllParts = { onSelectAllParts(song.bvid) }
-            )
+            footerContent?.invoke(this)
         }
-        footerContent?.invoke(this)
-    }
     }
 }

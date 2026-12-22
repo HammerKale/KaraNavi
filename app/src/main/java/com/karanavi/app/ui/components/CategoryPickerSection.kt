@@ -132,11 +132,7 @@ fun CategoryPickerSection(
         selectedIdSet.mapNotNull { entriesById[it] }
     }
     val listState = rememberLazyListState()
-    LaunchedEffect(selectedIdSet) {
-        if (selectedIdSet.isNotEmpty() && searchQuery.isBlank() && listState.firstVisibleItemIndex > 0) {
-            listState.scrollToItem(0)
-        }
-    }
+    var isCreatingCategory by remember { mutableStateOf(false) }
 
     val trimmedQuery = searchQuery.trim()
     val filteredEntries = remember(allEntries, trimmedQuery) {
@@ -157,19 +153,19 @@ fun CategoryPickerSection(
         }
     }
 
-    // 吸收分类列表边界剩余滚动与惯性，防止向上滑到顶时拖动外层 ModalBottomSheet 引发整个弹窗跳动
+    // 仅吸收向下拖拽到顶时的剩余位移，避免误触拉低 ModalBottomSheet，同时允许向上滑动流畅传导至外层表单
     val isolateSheetScrollConnection = remember {
         object : NestedScrollConnection {
             override fun onPostScroll(
                 consumed: Offset,
                 available: Offset,
                 source: NestedScrollSource
-            ): Offset = Offset(0f, available.y)
+            ): Offset = if (available.y > 0f) Offset(0f, available.y) else Offset.Zero
 
             override suspend fun onPostFling(
                 consumed: Velocity,
                 available: Velocity
-            ): Velocity = Velocity(0f, available.y)
+            ): Velocity = if (available.y > 0f) Velocity(0f, available.y) else Velocity.Zero
         }
     }
 
@@ -264,12 +260,14 @@ fun CategoryPickerSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable {
+                    .clickable(enabled = !isCreatingCategory) {
+                        isCreatingCategory = true
                         onCreateCategory(trimmedQuery) { newId ->
                             if (newId !in selectedIdSet) {
                                 onToggleCategory(newId)
                             }
                             searchQuery = ""
+                            isCreatingCategory = false
                         }
                     }
             ) {

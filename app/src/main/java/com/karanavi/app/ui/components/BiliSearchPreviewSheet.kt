@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -45,6 +45,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -53,15 +54,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.karanavi.app.domain.model.PlayTargetMode
-import com.karanavi.app.domain.model.BiliSearchVideoItem
 import com.karanavi.app.data.db.dao.FolderWithStats
 import com.karanavi.app.data.db.model.SongItem
 import com.karanavi.app.data.repository.BiliVideoPreviewData
+import com.karanavi.app.domain.model.BiliSearchVideoItem
+import com.karanavi.app.domain.model.DefaultVocalTrack
+import com.karanavi.app.domain.model.PlayTargetMode
+import java.util.Locale
 
 private val SearchCardShape = RoundedCornerShape(10.dp)
 private val SearchThumbShape = RoundedCornerShape(6.dp)
@@ -223,12 +230,18 @@ fun BiliSearchPreviewSheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scrollState = rememberScrollState()
+    val defaultVocalTrack = LocalDefaultVocalTrack.current
     val vocalSplit = detail?.vocalSplit
     val pages = detail?.pages.orEmpty()
 
-    var selectedPageNum by remember(item.bvid, detail?.aid) {
+    var selectedPageNum by remember(item.bvid, detail?.aid, defaultVocalTrack) {
         val initial = when {
-            vocalSplit?.hasVocalVariants == true -> vocalSplit.offVocalPageNum ?: vocalSplit.onVocalPageNum ?: 1
+            vocalSplit?.hasVocalVariants == true -> if (defaultVocalTrack == DefaultVocalTrack.ON_VOCAL) {
+                vocalSplit.onVocalPageNum ?: vocalSplit.offVocalPageNum ?: 1
+            } else {
+                vocalSplit.offVocalPageNum ?: vocalSplit.onVocalPageNum ?: 1
+            }
             pages.isNotEmpty() -> pages.first().page
             else -> 1
         }
@@ -243,6 +256,28 @@ fun BiliSearchPreviewSheet(
         allFolders.filter { it.mediaId in existingIds }
             .map { it.title.ifBlank { "ml${it.mediaId}" } }
     }
+    val extraPages = remember(pages, vocalSplit) {
+        if (vocalSplit == null) emptyList()
+        else pages.filter { it.page != vocalSplit.offVocalPageNum && it.page != vocalSplit.onVocalPageNum }
+    }
+    val selectedPageObj = remember(pages, selectedPageNum) {
+        pages.firstOrNull { it.page == selectedPageNum }
+    }
+    val innerScrollIsolation = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset = if (available.y < 0f) Offset(0f, available.y) else Offset.Zero
+        }
+    }
+
+    LaunchedEffect(showFolderPicker) {
+        if (showFolderPicker) {
+            scrollState.animateScrollTo(scrollState.maxValue)
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -251,7 +286,7 @@ fun BiliSearchPreviewSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 26.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -380,20 +415,19 @@ fun BiliSearchPreviewSheet(
                                         label = { Text("原唱 (P$onP)") }
                                     )
                                 }
-                                pages.filter { it.page != vocalSplit.offVocalPageNum && it.page != vocalSplit.onVocalPageNum }
-                                    .forEach { p ->
-                                        FilterChip(
-                                            selected = selectedPageNum == p.page,
-                                            onClick = { selectedPageNum = p.page },
-                                            label = {
-                                                Text(
-                                                    text = "P${p.page} ${p.part}",
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        )
-                                    }
+                                extraPages.forEach { p ->
+                                    FilterChip(
+                                        selected = selectedPageNum == p.page,
+                                        onClick = { selectedPageNum = p.page },
+                                        label = {
+                                            Text(
+                                                text = "P${p.page} ${p.part}",
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    )
+                                }
                             }
                         }
                     } else {
@@ -413,8 +447,13 @@ fun BiliSearchPreviewSheet(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(max = 180.dp)
+                                        .nestedScroll(innerScrollIsolation)
                                 ) {
-                                    items(pages, key = { it.page }, contentType = { "preview_page" }) { page ->
+                                    itemsIndexed(
+                                        items = pages,
+                                        key = { _, p -> p.page },
+                                        contentType = { _, _ -> "preview_page" }
+                                    ) { index, page ->
                                         val isSelected = selectedPageNum == page.page
                                         Row(
                                             modifier = Modifier
@@ -451,10 +490,12 @@ fun BiliSearchPreviewSheet(
                                                 )
                                             }
                                         }
-                                        HorizontalDivider(
-                                            thickness = 0.5.dp,
-                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                                        )
+                                        if (index < pages.lastIndex) {
+                                            HorizontalDivider(
+                                                thickness = 0.5.dp,
+                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -464,7 +505,6 @@ fun BiliSearchPreviewSheet(
             }
 
             // 操作按钮区：开唱 + 一键收藏
-            val selectedPageObj = pages.firstOrNull { it.page == selectedPageNum }
             val tempSong = remember(item, detail, selectedPageNum, selectedPageObj) {
                 SongItem(
                     id = -1L,
@@ -521,16 +561,21 @@ fun BiliSearchPreviewSheet(
                     )
                 }
 
-                val hasCollectedAny = collectedFolderIds.isNotEmpty()
+                val hasCollectedAny = existingIds.isNotEmpty()
+                val singleOwnedAlreadyIn = ownedFolders.size == 1 && ownedFolders.first().mediaId in existingIds
                 FilledTonalButton(
                     onClick = {
                         when {
                             ownedFolders.isEmpty() -> showFolderPicker = true
-                            ownedFolders.size == 1 -> onCollectToFolder(ownedFolders.first().mediaId)
+                            ownedFolders.size == 1 -> {
+                                if (!singleOwnedAlreadyIn) {
+                                    onCollectToFolder(ownedFolders.first().mediaId)
+                                }
+                            }
                             else -> showFolderPicker = !showFolderPicker
                         }
                     },
-                    enabled = detail != null && !isCollecting,
+                    enabled = detail != null && !isCollecting && !singleOwnedAlreadyIn,
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
@@ -546,7 +591,11 @@ fun BiliSearchPreviewSheet(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (hasCollectedAny) "已收藏入库" else "收藏进曲库",
+                            text = when {
+                                singleOwnedAlreadyIn -> "已在曲库"
+                                hasCollectedAny -> "已收藏入库"
+                                else -> "收藏进曲库"
+                            },
                             maxLines = 1
                         )
                     }
@@ -597,7 +646,7 @@ fun BiliSearchPreviewSheet(
                                             showFolderPicker = false
                                             onCollectToFolder(folder.mediaId)
                                         },
-                                        enabled = !isCollecting,
+                                        enabled = !isCollecting && !alreadyIn,
                                         label = {
                                             Text(
                                                 text = if (alreadyIn) "${folder.title} ✓" else folder.title,
@@ -617,7 +666,7 @@ fun BiliSearchPreviewSheet(
 }
 
 private fun formatPlayCount(count: Long): String = when {
-    count >= 100_000_000L -> String.format("%.1f亿", count / 100_000_000.0)
-    count >= 10_000L -> String.format("%.1f万", count / 10_000.0)
+    count >= 100_000_000L -> String.format(Locale.US, "%.1f亿", count / 100_000_000.0)
+    count >= 10_000L -> String.format(Locale.US, "%.1f万", count / 10_000.0)
     else -> count.toString()
 }

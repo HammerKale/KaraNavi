@@ -9,6 +9,11 @@ import com.karanavi.app.data.db.entity.PlayHistoryEntity
 import com.karanavi.app.data.db.model.SongItem
 import kotlinx.coroutines.flow.Flow
 
+data class PlayedSongTimestamp(
+    val songId: Long,
+    val playedAt: Long
+)
+
 @Dao
 interface PlayHistoryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -41,6 +46,9 @@ interface PlayHistoryDao {
         LIMIT :limit
     """)
     fun getRecentPlayedSongs(limit: Int = 100): Flow<List<SongItem>>
+
+    @Query("SELECT songId, playedAt FROM play_history ORDER BY playedAt DESC LIMIT :limit")
+    fun getRecentPlayedTimestamps(limit: Int = 100): Flow<List<PlayedSongTimestamp>>
 
     @Query("SELECT * FROM play_history ORDER BY playedAt DESC")
     suspend fun getAllHistoryOnce(): List<PlayHistoryEntity>

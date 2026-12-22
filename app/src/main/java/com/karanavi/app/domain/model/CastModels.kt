@@ -6,12 +6,23 @@ data class DlnaDevice(
     val udn: String,
     val friendlyName: String,
     val locationUrl: String,
-    val avTransportControlUrl: String
+    val avTransportControlUrl: String,
+    val renderingControlUrl: String = ""
 )
 
 enum class PlayTargetMode(val label: String) {
     DLNA_CAST("DLNA投屏"),
     BILIBILI_CLIENT("跳转Bilibili")
+}
+
+enum class DefaultVocalTrack(val label: String) {
+    ON_VOCAL("默认原唱"),
+    OFF_VOCAL("默认伴奏");
+
+    companion object {
+        fun fromStoredName(raw: String?): DefaultVocalTrack =
+            entries.firstOrNull { it.name == raw } ?: ON_VOCAL
+    }
 }
 
 enum class CastQualityPreference(val label: String, val targetQn: Int) {

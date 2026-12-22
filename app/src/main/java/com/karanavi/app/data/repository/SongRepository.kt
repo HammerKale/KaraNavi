@@ -20,7 +20,8 @@ import kotlinx.coroutines.withContext
  * 曲目核心仓储：负责歌曲多维查询、标星/编辑/批量操作、回收站、待确认移除视频及重复组决策。
  */
 class SongRepository(
-    private val db: AppDatabase
+    private val db: AppDatabase,
+    private val preferencesStore: AppPreferencesStore? = null
 ) {
     private val videoDao = db.videoDao()
     private val songDao = db.songDao()
@@ -54,10 +55,17 @@ class SongRepository(
 
     suspend fun keepPendingRemovalVideo(mediaId: Long, bvid: String) = withContext(Dispatchers.IO) {
         videoDao.clearPendingRemoval(mediaId, listOf(bvid))
+        preferencesStore?.markIgnoredRemovals(mediaId, listOf(bvid))
     }
 
     suspend fun keepAllPendingRemovalVideos(mediaId: Long) = withContext(Dispatchers.IO) {
-        if (mediaId > 0L) videoDao.clearAllPendingRemoval(mediaId)
+        if (mediaId > 0L) {
+            val pendingBvids = videoDao.getVideosByMediaIdOnce(mediaId)
+                .filter { it.pendingRemovalReview }
+                .map { it.bvid }
+            videoDao.clearAllPendingRemoval(mediaId)
+            preferencesStore?.markIgnoredRemovals(mediaId, pendingBvids)
+        }
     }
 
     suspend fun removePendingRemovalVideo(mediaId: Long, bvid: String) = withContext(Dispatchers.IO) {
@@ -70,6 +78,7 @@ class SongRepository(
                 videoDao.deleteVideosByBvids(mediaId, listOf(bvid))
             }
         }
+        preferencesStore?.unmarkIgnoredRemovals(mediaId, listOf(bvid))
     }
 
     suspend fun toggleStarred(songId: Long, currentStarred: Boolean) {

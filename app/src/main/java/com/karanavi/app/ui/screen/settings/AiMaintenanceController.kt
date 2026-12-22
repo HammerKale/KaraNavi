@@ -5,7 +5,10 @@ import com.karanavi.app.data.repository.AppPreferencesStore
 import com.karanavi.app.data.repository.LibraryAiCleanManager
 import com.karanavi.app.data.repository.ManualAiImportResult
 import com.karanavi.app.data.repository.ManualLlmPromptSummary
+import com.karanavi.app.domain.model.UserErrorFormatter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,6 +52,15 @@ class AiMaintenanceController(
     private val _recleanStatusText = MutableStateFlow("")
     val recleanStatusText: StateFlow<String> = _recleanStatusText.asStateFlow()
 
+    private val _recleanProgressCurrent = MutableStateFlow(0)
+    val recleanProgressCurrent: StateFlow<Int> = _recleanProgressCurrent.asStateFlow()
+
+    private val _recleanProgressTotal = MutableStateFlow(0)
+    val recleanProgressTotal: StateFlow<Int> = _recleanProgressTotal.asStateFlow()
+
+    private val _recleanFeedback = MutableStateFlow<TestFeedback?>(null)
+    val recleanFeedback: StateFlow<TestFeedback?> = _recleanFeedback.asStateFlow()
+
     private val _promptSummary = MutableStateFlow<ManualLlmPromptSummary?>(null)
     val promptSummary: StateFlow<ManualLlmPromptSummary?> = _promptSummary.asStateFlow()
 
@@ -61,8 +73,11 @@ class AiMaintenanceController(
     private val _isApplyingManualAi = MutableStateFlow(false)
     val isApplyingManualAi: StateFlow<Boolean> = _isApplyingManualAi.asStateFlow()
 
+    private var recleanJob: Job? = null
+
     fun clearFeedback() {
         _testFeedback.value = null
+        _recleanFeedback.value = null
         _manualAiFeedback.value = null
     }
 
@@ -72,78 +87,99 @@ class AiMaintenanceController(
 
     fun testConnection(apiKey: String, baseUrl: String, model: String) {
         val trimmedKey = apiKey.trim()
+        val trimmedUrl = baseUrl.trim()
+        val trimmedModel = model.trim()
         if (trimmedKey.isBlank()) {
-            _testFeedback.value = TestFeedback(isSuccess = false, message = "请先填写API Key")
+            _testFeedback.value = TestFeedback(isSuccess = false, message = "请先填写 API Key")
             return
         }
-        saveAiConfig(trimmedKey, baseUrl, model)
+        if (!isValidHttpUrl(trimmedUrl)) {
+            _testFeedback.value = TestFeedback(isSuccess = false, message = "Base URL 需以 http:// 或 https:// 开头")
+            return
+        }
+        if (trimmedModel.isBlank()) {
+            _testFeedback.value = TestFeedback(isSuccess = false, message = "请先填写或选择模型名称")
+            return
+        }
+        saveAiConfig(trimmedKey, trimmedUrl, trimmedModel)
 
         scope.launch {
             _isTesting.value = true
             _testFeedback.value = null
-            val result = aiCleanManager.testConnection(
-                baseUrl = baseUrl,
-                apiKey = trimmedKey,
-                model = model
-            )
-            _isTesting.value = false
-            result.fold(
-                onSuccess = { latency ->
-                    _testFeedback.value = TestFeedback(
-                        isSuccess = true,
-                        message = "连通成功，延迟 ${latency}ms（模型: ${model.trim()}）"
-                    )
-                },
-                onFailure = { error ->
-                    _testFeedback.value = TestFeedback(
-                        isSuccess = false,
-                        message = "连通失败: ${error.message}"
-                    )
-                }
-            )
+            try {
+                val result = aiCleanManager.testConnection(
+                    baseUrl = trimmedUrl,
+                    apiKey = trimmedKey,
+                    model = trimmedModel
+                )
+                result.fold(
+                    onSuccess = { latency ->
+                        _testFeedback.value = TestFeedback(
+                            isSuccess = true,
+                            message = "连通成功，延迟 ${latency}ms（模型: $trimmedModel）"
+                        )
+                    },
+                    onFailure = { error ->
+                        _testFeedback.value = TestFeedback(
+                            isSuccess = false,
+                            message = "连通失败：${UserErrorFormatter.format(error, "请检查接口地址与密钥")}"
+                        )
+                    }
+                )
+            } finally {
+                _isTesting.value = false
+            }
         }
     }
 
     fun fetchModels(apiKey: String, baseUrl: String, model: String, onComplete: () -> Unit = {}) {
         val trimmedKey = apiKey.trim()
+        val trimmedUrl = baseUrl.trim()
         if (trimmedKey.isBlank()) {
-            _testFeedback.value = TestFeedback(isSuccess = false, message = "请先填写API Key")
+            _testFeedback.value = TestFeedback(isSuccess = false, message = "请先填写 API Key")
             return
         }
-        saveAiConfig(trimmedKey, baseUrl, model)
+        if (!isValidHttpUrl(trimmedUrl)) {
+            _testFeedback.value = TestFeedback(isSuccess = false, message = "Base URL 需以 http:// 或 https:// 开头")
+            return
+        }
+        saveAiConfig(trimmedKey, trimmedUrl, model.trim())
 
         scope.launch {
             _isFetchingModels.value = true
             _testFeedback.value = null
-            val result = aiCleanManager.fetchAvailableModels(
-                baseUrl = baseUrl,
-                apiKey = trimmedKey
-            )
-            _isFetchingModels.value = false
-            result.fold(
-                onSuccess = { models ->
-                    _availableModels.value = models
-                    if (models.isNotEmpty()) {
-                        _testFeedback.value = TestFeedback(
-                            isSuccess = true,
-                            message = "获取到 ${models.size} 个可用模型"
-                        )
-                        onComplete()
-                    } else {
+            try {
+                val result = aiCleanManager.fetchAvailableModels(
+                    baseUrl = trimmedUrl,
+                    apiKey = trimmedKey
+                )
+                result.fold(
+                    onSuccess = { models ->
+                        _availableModels.value = models
+                        if (models.isNotEmpty()) {
+                            _testFeedback.value = TestFeedback(
+                                isSuccess = true,
+                                message = "获取到 ${models.size} 个可用模型"
+                            )
+                            onComplete()
+                        } else {
+                            _testFeedback.value = TestFeedback(
+                                isSuccess = false,
+                                isWarning = true,
+                                message = "服务商未返回模型列表，请手动输入模型名称"
+                            )
+                        }
+                    },
+                    onFailure = { error ->
                         _testFeedback.value = TestFeedback(
                             isSuccess = false,
-                            isWarning = true,
-                            message = "服务商未返回模型列表，请手动输入模型名称"
+                            message = "获取模型失败：${UserErrorFormatter.format(error, "请检查接口地址与密钥")}"
                         )
                     }
-                },
-                onFailure = { error ->
-                    _testFeedback.value = TestFeedback(
-                        isSuccess = false,
-                        message = "获取模型失败: ${error.message}"
-                    )
-                }
-            )
+                )
+            } finally {
+                _isFetchingModels.value = false
+            }
         }
     }
 
@@ -154,70 +190,91 @@ class AiMaintenanceController(
         val trimmedModel = model.trim()
         saveAiConfig(trimmedKey, trimmedBaseUrl, trimmedModel)
 
-        scope.launch {
+        recleanJob = scope.launch {
             _isRecleaning.value = true
+            _recleanProgressCurrent.value = 0
+            _recleanProgressTotal.value = 0
             _recleanStatusText.value = "正在准备清洗..."
-            _testFeedback.value = null
+            _recleanFeedback.value = null
             val targetMediaId = preferencesStore.activeFolderId.value.takeIf { it > 0L }
-            val result = aiCleanManager.recleanLocalLibrary(
-                targetMediaId = targetMediaId,
-                aiConfig = AiConfig(
-                    apiKey = trimmedKey,
-                    baseUrl = trimmedBaseUrl,
-                    model = trimmedModel
-                ),
-                onProgress = { _, _, msg ->
-                    _recleanStatusText.value = msg
-                }
-            )
-            _isRecleaning.value = false
-            _recleanStatusText.value = ""
-
-            result.fold(
-                onSuccess = { res ->
-                    if (res.updatedCount == 0) {
-                        _testFeedback.value = TestFeedback(
-                            isSuccess = true,
-                            isWarning = true,
-                            message = if (res.skippedManualCount > 0) {
-                                "没有需要重新清洗的曲目（已跳过 ${res.skippedManualCount} 首手动编辑条目）"
-                            } else {
-                                "当前范围内暂无已同步的本地曲目"
-                            }
-                        )
-                    } else {
-                        val extras = buildList {
-                            if (res.aiSuccessCount > 0) add("AI精洗 ${res.aiSuccessCount} 首")
-                            if (res.catalogDirectHitCount > 0) add("曲库直出 ${res.catalogDirectHitCount} 首")
-                            if (res.skippedManualCount > 0) add("跳过手动编辑 ${res.skippedManualCount} 首")
-                        }
-                        val extraText = if (extras.isNotEmpty()) "（${extras.joinToString("，")}）" else ""
-                        _testFeedback.value = when {
-                            res.aiCalledCount > 0 && res.aiSuccessCount == 0 -> TestFeedback(
-                                isSuccess = true,
-                                isWarning = true,
-                                message = "已按本地规则重新清洗 ${res.updatedCount} 首（AI调用失败：${res.lastAiError ?: "未返回有效结果"}）$extraText"
-                            )
-                            res.aiCalledCount > 0 && res.lastAiError != null -> TestFeedback(
-                                isSuccess = true,
-                                isWarning = true,
-                                message = "重新清洗完成：共更新 ${res.updatedCount} 首$extraText，部分批次异常：${res.lastAiError}"
-                            )
-                            else -> TestFeedback(
-                                isSuccess = true,
-                                message = "重新清洗完成：共更新 ${res.updatedCount} 首$extraText"
-                            )
-                        }
+            try {
+                val result = aiCleanManager.recleanLocalLibrary(
+                    targetMediaId = targetMediaId,
+                    aiConfig = AiConfig(
+                        apiKey = trimmedKey,
+                        baseUrl = trimmedBaseUrl,
+                        model = trimmedModel
+                    ),
+                    onProgress = { current, total, msg ->
+                        _recleanProgressCurrent.value = current
+                        _recleanProgressTotal.value = total
+                        _recleanStatusText.value = msg
                     }
-                },
-                onFailure = { err ->
-                    _testFeedback.value = TestFeedback(
-                        isSuccess = false,
-                        message = "重新清洗失败：${err.message ?: "请稍后重试"}"
-                    )
-                }
-            )
+                )
+                result.fold(
+                    onSuccess = { res ->
+                        if (res.updatedCount == 0) {
+                            _recleanFeedback.value = TestFeedback(
+                                isSuccess = true,
+                                isWarning = true,
+                                message = if (res.skippedManualCount > 0) {
+                                    "没有需要重新清洗的曲目（已跳过 ${res.skippedManualCount} 首手动编辑条目）"
+                                } else {
+                                    "当前范围内暂无已同步的本地曲目"
+                                }
+                            )
+                        } else {
+                            val extras = buildList {
+                                if (res.aiSuccessCount > 0) add("AI精洗 ${res.aiSuccessCount} 首")
+                                if (res.catalogDirectHitCount > 0) add("曲库直出 ${res.catalogDirectHitCount} 首")
+                                if (res.skippedManualCount > 0) add("跳过手动编辑 ${res.skippedManualCount} 首")
+                            }
+                            val extraText = if (extras.isNotEmpty()) "（${extras.joinToString("，")}）" else ""
+                            val cleanAiErr = res.lastAiError?.let { UserErrorFormatter.formatMessage(it, "未返回有效结果") }
+                            _recleanFeedback.value = when {
+                                res.aiCalledCount > 0 && res.aiSuccessCount == 0 -> TestFeedback(
+                                    isSuccess = true,
+                                    isWarning = true,
+                                    message = "已按本地规则重新清洗 ${res.updatedCount} 首（AI调用失败：${cleanAiErr ?: "未返回有效结果"}）$extraText"
+                                )
+                                res.aiCalledCount > 0 && cleanAiErr != null -> TestFeedback(
+                                    isSuccess = true,
+                                    isWarning = true,
+                                    message = "重新清洗完成：共更新 ${res.updatedCount} 首$extraText，部分批次异常：$cleanAiErr"
+                                )
+                                else -> TestFeedback(
+                                    isSuccess = true,
+                                    message = "重新清洗完成：共更新 ${res.updatedCount} 首$extraText"
+                                )
+                            }
+                        }
+                    },
+                    onFailure = { err ->
+                        _recleanFeedback.value = TestFeedback(
+                            isSuccess = false,
+                            message = "重新清洗失败：${UserErrorFormatter.format(err, "请稍后重试")}"
+                        )
+                    }
+                )
+            } catch (ce: CancellationException) {
+                _recleanFeedback.value = TestFeedback(
+                    isSuccess = false,
+                    isWarning = true,
+                    message = "已取消重新清洗"
+                )
+                throw ce
+            } finally {
+                _isRecleaning.value = false
+                _recleanStatusText.value = ""
+                _recleanProgressCurrent.value = 0
+                _recleanProgressTotal.value = 0
+                recleanJob = null
+            }
         }
+    }
+
+    fun cancelReclean() {
+        recleanJob?.cancel()
     }
 
     fun loadManualLlmPrompts(
@@ -268,9 +325,10 @@ class AiMaintenanceController(
                     onApplied()
                 }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 _manualAiFeedback.value = TestFeedback(
                     isSuccess = false,
-                    message = "回填失败：${e.message ?: "解析异常"}"
+                    message = "回填失败：${UserErrorFormatter.format(e, "解析异常")}"
                 )
             } finally {
                 _isApplyingManualAi.value = false
@@ -295,6 +353,14 @@ class AiMaintenanceController(
                 isWarning = true,
                 message = "没有更新任何曲目（共解析 ${result.totalParsedCount} 条）$extraText"
             )
+        }
+    }
+
+    companion object {
+        fun isValidHttpUrl(url: String): Boolean {
+            val trimmed = url.trim()
+            return trimmed.startsWith("http://", ignoreCase = true) ||
+                trimmed.startsWith("https://", ignoreCase = true)
         }
     }
 }

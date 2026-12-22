@@ -5,21 +5,17 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,89 +28,59 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.Cast
-import androidx.compose.material.icons.rounded.CastConnected
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircleOutline
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Psychology
-import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.RestoreFromTrash
-import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.UploadFile
-import androidx.compose.material.icons.rounded.VideoLibrary
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.VpnKey
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.karanavi.app.data.db.dao.FolderWithStats
-import com.karanavi.app.data.repository.NamedBackupFile
-import com.karanavi.app.domain.model.CastQualityPreference
 import com.karanavi.app.domain.model.CustomCatalogTemplate
-import com.karanavi.app.domain.model.DlnaDevice
-import com.karanavi.app.domain.model.PlayTargetMode
-import com.karanavi.app.domain.model.ThemeMode
-import com.karanavi.app.ui.components.BiliAvatarImage
+import com.karanavi.app.domain.model.UserErrorFormatter
 import com.karanavi.app.ui.components.BiliCookieInputSheet
 import com.karanavi.app.ui.components.BiliQrLoginSheet
 import com.karanavi.app.ui.components.ClearFolderCacheConfirmDialog
@@ -122,11 +88,18 @@ import com.karanavi.app.ui.components.FolderManagementDialogHost
 import com.karanavi.app.ui.components.PostLoginFolderImportDialog
 import com.karanavi.app.ui.components.SubScreenTopBar
 import com.karanavi.app.ui.components.TrashBinSheet
-import com.karanavi.app.ui.components.formatFolderSyncTime
-import com.karanavi.app.ui.util.LocalDlnaCastManager
+import com.karanavi.app.ui.util.AppTransitions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private enum class SettingsPage(val title: String) {
+    HOME("设置"),
+    APPEARANCE_PLAYBACK("外观与点歌播放"),
+    ACCOUNT_FOLDERS("账号与收藏夹管理"),
+    AI_CATALOG("曲库清洗与 AI 配置"),
+    BACKUP("本地备份与恢复")
+}
 
 @Composable
 fun SettingsScreen(
@@ -135,10 +108,18 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
+    var currentPage by rememberSaveable { mutableStateOf(SettingsPage.HOME) }
 
     val folders by viewModel.folders.collectAsStateWithLifecycle()
     val activeFolderId by viewModel.activeFolderId.collectAsStateWithLifecycle()
+    val isClearingDb by viewModel.isClearingDb.collectAsStateWithLifecycle()
     val trashFolderTarget by viewModel.trashFolderTarget.collectAsStateWithLifecycle()
+
+    BackHandler(enabled = currentPage != SettingsPage.HOME) {
+        currentPage = SettingsPage.HOME
+    }
 
     // 进入设置页时静默校验一次 Cookie 有效性并刷新头像昵称
     LaunchedEffect(Unit) {
@@ -151,10 +132,6 @@ fun SettingsScreen(
             viewModel.clearTransientFeedback()
         }
     }
-
-    val coroutineScope = rememberCoroutineScope()
-    var pendingMergedBackupFile by remember { mutableStateOf<NamedBackupFile?>(null) }
-    var pendingSplitBackupFiles by remember { mutableStateOf<List<NamedBackupFile>>(emptyList()) }
 
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -172,83 +149,47 @@ fun SettingsScreen(
     val exportSingleFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
-        val file = pendingMergedBackupFile
-        pendingMergedBackupFile = null
-        if (uri == null || file == null) return@rememberLauncherForActivityResult
-        coroutineScope.launch {
-            val writeResult = withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.openOutputStream(uri)
-                        ?.bufferedWriter(Charsets.UTF_8)
-                        ?.use { it.write(file.jsonContent) }
-                        ?: error("无法写入目标文件")
-                }
-            }
-            writeResult.onSuccess {
-                viewModel.setBackupFeedback(
-                    TestFeedback(
-                        isSuccess = true,
-                        message = "已导出备份文件（${file.folderCount} 个收藏夹 / ${file.songCount} 首曲目）"
-                    )
-                )
-            }.onFailure { err ->
-                viewModel.setBackupFeedback(
-                    TestFeedback(
-                        isSuccess = false,
-                        message = "导出失败：${err.message ?: "无法写入文件"}"
-                    )
-                )
-            }
+        if (uri == null) {
+            viewModel.clearPendingMergedBackup()
+            return@rememberLauncherForActivityResult
+        }
+        viewModel.commitPendingMergedBackupWrite { file ->
+            context.contentResolver.openOutputStream(uri)
+                ?.bufferedWriter(Charsets.UTF_8)
+                ?.use { it.write(file.jsonContent) }
+                ?: error("无法写入目标文件")
         }
     }
 
     val exportDirectoryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { treeUri ->
-        val files = pendingSplitBackupFiles
-        pendingSplitBackupFiles = emptyList()
-        if (treeUri == null || files.isEmpty()) return@rememberLauncherForActivityResult
-        coroutineScope.launch {
-            val writeResult = withContext(Dispatchers.IO) {
-                runCatching {
-                    val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(
-                        treeUri,
-                        DocumentsContract.getTreeDocumentId(treeUri)
-                    )
-                    var writtenCount = 0
-                    var totalSongs = 0
-                    for (file in files) {
-                        val docUri = DocumentsContract.createDocument(
-                            context.contentResolver,
-                            parentDocUri,
-                            "application/json",
-                            file.fileName
-                        ) ?: error("无法在所选目录创建 ${file.fileName}")
-                        context.contentResolver.openOutputStream(docUri)
-                            ?.bufferedWriter(Charsets.UTF_8)
-                            ?.use { it.write(file.jsonContent) }
-                            ?: error("无法写入 ${file.fileName}")
-                        writtenCount++
-                        totalSongs += file.songCount
-                    }
-                    writtenCount to totalSongs
-                }
+        if (treeUri == null) {
+            viewModel.clearPendingSplitBackups()
+            return@rememberLauncherForActivityResult
+        }
+        viewModel.commitPendingSplitBackupsWrite { files ->
+            val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(
+                treeUri,
+                DocumentsContract.getTreeDocumentId(treeUri)
+            )
+            var writtenCount = 0
+            var totalSongs = 0
+            for (file in files) {
+                val docUri = DocumentsContract.createDocument(
+                    context.contentResolver,
+                    parentDocUri,
+                    "application/json",
+                    file.fileName
+                ) ?: error("无法在所选目录创建 ${file.fileName}")
+                context.contentResolver.openOutputStream(docUri)
+                    ?.bufferedWriter(Charsets.UTF_8)
+                    ?.use { it.write(file.jsonContent) }
+                    ?: error("无法写入 ${file.fileName}")
+                writtenCount++
+                totalSongs += file.songCount
             }
-            writeResult.onSuccess { (fileCount, songCount) ->
-                viewModel.setBackupFeedback(
-                    TestFeedback(
-                        isSuccess = true,
-                        message = "已按收藏夹分文件导出 $fileCount 个JSON文件（共 $songCount 首曲目）"
-                    )
-                )
-            }.onFailure { err ->
-                viewModel.setBackupFeedback(
-                    TestFeedback(
-                        isSuccess = false,
-                        message = "分文件导出失败：${err.message ?: "目录不可写"}"
-                    )
-                )
-            }
+            writtenCount to totalSongs
         }
     }
 
@@ -293,7 +234,10 @@ fun SettingsScreen(
                 )
             }.onFailure { err ->
                 viewModel.setCatalogFeedback(
-                    TestFeedback(isSuccess = false, message = "模板导出失败：${err.message ?: "无法写入文件"}")
+                    TestFeedback(
+                        isSuccess = false,
+                        message = "模板导出失败：${UserErrorFormatter.format(err, "无法写入文件")}"
+                    )
                 )
             }
         }
@@ -306,121 +250,198 @@ fun SettingsScreen(
     var showPromptExportDialog by remember { mutableStateOf(false) }
     var showManualAiImportDialog by remember { mutableStateOf(false) }
     var includeCatalogInPrompt by remember { mutableStateOf(false) }
-    var promptBatchSize by remember { mutableStateOf(200) }
+    var promptBatchSize by remember { mutableIntStateOf(200) }
     var showQrLoginSheet by remember { mutableStateOf(false) }
     var showCookieInputSheet by remember { mutableStateOf(false) }
     var showPostLoginImportDialog by remember { mutableStateOf(false) }
     var showBackupExportDialog by remember { mutableStateOf(false) }
+
+    val activeScopeLabel = remember(folders, activeFolderId) {
+        when {
+            folders.isEmpty() -> "暂无本地曲库"
+            activeFolderId > 0L -> {
+                val activeTitle = folders.firstOrNull { it.mediaId == activeFolderId }
+                    ?.title?.ifBlank { "ml$activeFolderId" }
+                if (activeTitle != null) "当前收藏夹「$activeTitle」" else "当前收藏夹"
+            }
+            else -> "全部 ${folders.size} 个收藏夹"
+        }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             SubScreenTopBar(
-                title = "设置",
-                onBack = onBack
+                title = currentPage.title,
+                onBack = {
+                    if (currentPage != SettingsPage.HOME) {
+                        currentPage = SettingsPage.HOME
+                    } else {
+                        onBack()
+                    }
+                }
             )
         }
     ) { innerPadding ->
-        LazyColumn(
+        AnimatedContent(
+            targetState = currentPage,
+            transitionSpec = {
+                AppTransitions.drillDown(forward = targetState != SettingsPage.HOME)
+            },
+            label = "settings_subpage_transition",
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            item(key = "theme", contentType = "theme") {
-                ThemeSectionHost(viewModel = viewModel)
-            }
+                .padding(innerPadding)
+        ) { page ->
+            when (page) {
+                SettingsPage.HOME -> {
+                    SettingsOverviewHome(
+                        viewModel = viewModel,
+                        onOpenPage = { currentPage = it }
+                    )
+                }
 
-            item(key = "bili_cast_account", contentType = "bili_cast_account") {
-                BiliCastAndAccountSectionHost(
-                    viewModel = viewModel,
-                    onOpenQrLogin = {
-                        showQrLoginSheet = true
-                        viewModel.startQrLogin { summary ->
-                            showQrLoginSheet = false
-                            Toast.makeText(context, "登录成功：$summary", Toast.LENGTH_SHORT).show()
-                            showPostLoginImportDialog = true
+                SettingsPage.APPEARANCE_PLAYBACK -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        item(key = "appearance", contentType = "appearance") {
+                            AppearanceSettingsHost(viewModel = viewModel)
                         }
-                    },
-                    onOpenCookieInput = {
-                        viewModel.clearCookieVerifyError()
-                        showCookieInputSheet = true
+                        item(key = "playback_cast", contentType = "playback_cast") {
+                            PlaybackCastSettingsHost(viewModel = viewModel)
+                        }
                     }
-                )
-            }
+                }
 
-            item(key = "folder_management", contentType = "folder_management") {
-                FolderDataManagementSection(
-                    folders = folders,
-                    activeFolderId = activeFolderId,
-                    onSelectFolder = { mediaId ->
-                        viewModel.selectFolder(mediaId)
-                        Toast.makeText(context, "已切换当前展示收藏夹", Toast.LENGTH_SHORT).show()
-                    },
-                    onAddFolderClick = { showAddFolderDialog = true },
-                    onOpenFolderTrashClick = viewModel::openFolderTrash,
-                    onClearFolderCacheClick = { clearingCacheFolder = it },
-                    onDeleteFolderClick = { deletingFolder = it },
-                    onClearAllDbClick = { showClearDbDialog = true }
-                )
-            }
-
-            item(key = "local_backup", contentType = "local_backup") {
-                LocalBackupSectionHost(
-                    viewModel = viewModel,
-                    hasFolders = folders.isNotEmpty(),
-                    onExportClick = { showBackupExportDialog = true },
-                    onImportClick = {
-                        importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                SettingsPage.ACCOUNT_FOLDERS -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        item(key = "bili_account", contentType = "bili_account") {
+                            BiliAccountSectionHost(
+                                viewModel = viewModel,
+                                onOpenQrLogin = {
+                                    showQrLoginSheet = true
+                                    viewModel.startQrLogin { summary ->
+                                        showQrLoginSheet = false
+                                        Toast.makeText(context, "登录成功：$summary", Toast.LENGTH_SHORT).show()
+                                        showPostLoginImportDialog = true
+                                    }
+                                },
+                                onOpenCookieInput = {
+                                    viewModel.clearCookieVerifyError()
+                                    showCookieInputSheet = true
+                                },
+                                onOpenImportFolders = {
+                                    showPostLoginImportDialog = true
+                                }
+                            )
+                        }
+                        item(key = "folder_header", contentType = "folder_header") {
+                            FolderManagementHeaderCard(
+                                folderCount = folders.size,
+                                activeFolderId = activeFolderId,
+                                onAddFolderClick = { showAddFolderDialog = true }
+                            )
+                        }
+                        items(folders, key = { "folder_${it.mediaId}" }, contentType = { "folder_card" }) { folder ->
+                            FolderManagementCard(
+                                folder = folder,
+                                isActive = activeFolderId == folder.mediaId,
+                                onSelectFolder = { mediaId ->
+                                    viewModel.selectFolder(mediaId)
+                                    Toast.makeText(context, "已切换当前展示收藏夹", Toast.LENGTH_SHORT).show()
+                                },
+                                onOpenFolderTrashClick = viewModel::openFolderTrash,
+                                onClearFolderCacheClick = { clearingCacheFolder = it },
+                                onDeleteFolderClick = { deletingFolder = it }
+                            )
+                        }
+                        item(key = "danger_clear_all", contentType = "danger_clear_all") {
+                            DangerClearAllDataCard(
+                                hasFolders = folders.isNotEmpty(),
+                                isClearing = isClearingDb,
+                                onClearAllDbClick = { showClearDbDialog = true }
+                            )
+                        }
                     }
-                )
-            }
+                }
 
-            item(key = "custom_catalog", contentType = "custom_catalog") {
-                CustomCatalogSectionHost(
-                    viewModel = viewModel,
-                    onImportCsvClick = {
-                        importCatalogCsvLauncher.launch(
-                            arrayOf("text/csv", "text/comma-separated-values", "application/csv", "text/plain", "*/*")
-                        )
-                    },
-                    onExportTemplateClick = {
-                        exportCatalogTemplateLauncher.launch(CustomCatalogTemplate.DEFAULT_TEMPLATE_FILENAME)
+                SettingsPage.AI_CATALOG -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        item(key = "library_reclean", contentType = "library_reclean") {
+                            LibraryRecleanCardHost(viewModel = viewModel)
+                        }
+                        item(key = "custom_catalog", contentType = "custom_catalog") {
+                            CustomCatalogSectionHost(
+                                viewModel = viewModel,
+                                onImportCsvClick = {
+                                    importCatalogCsvLauncher.launch(
+                                        arrayOf("text/csv", "text/comma-separated-values", "application/csv", "text/plain", "*/*")
+                                    )
+                                },
+                                onExportTemplateClick = {
+                                    exportCatalogTemplateLauncher.launch(CustomCatalogTemplate.DEFAULT_TEMPLATE_FILENAME)
+                                }
+                            )
+                        }
+                        item(key = "ai_config", contentType = "ai_config") {
+                            AiConfigSectionHost(viewModel = viewModel)
+                        }
+                        item(key = "conversational_ai", contentType = "conversational_ai") {
+                            ConversationalAiSectionHost(
+                                viewModel = viewModel,
+                                hasFolders = folders.isNotEmpty(),
+                                onOpenExportClick = {
+                                    viewModel.loadManualLlmPrompts(
+                                        includeCatalogDirectHits = includeCatalogInPrompt,
+                                        batchSize = promptBatchSize
+                                    )
+                                    showPromptExportDialog = true
+                                },
+                                onOpenImportClick = {
+                                    showManualAiImportDialog = true
+                                }
+                            )
+                        }
                     }
-                )
-            }
+                }
 
-            item(key = "ai_config", contentType = "ai_config") {
-                AiConfigSectionHost(viewModel = viewModel)
-            }
-
-            item(key = "conversational_ai", contentType = "conversational_ai") {
-                ConversationalAiSectionHost(
-                    viewModel = viewModel,
-                    onOpenExportClick = {
-                        viewModel.loadManualLlmPrompts(
-                            includeCatalogDirectHits = includeCatalogInPrompt,
-                            batchSize = promptBatchSize
-                        )
-                        showPromptExportDialog = true
-                    },
-                    onOpenImportClick = {
-                        showManualAiImportDialog = true
+                SettingsPage.BACKUP -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        item(key = "local_backup", contentType = "local_backup") {
+                            LocalBackupSectionHost(
+                                viewModel = viewModel,
+                                hasFolders = folders.isNotEmpty(),
+                                onExportClick = { showBackupExportDialog = true },
+                                onImportClick = {
+                                    importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                }
+                            )
+                        }
                     }
-                )
-            }
-
-            item(key = "about", contentType = "about") {
-                AboutSectionHost(viewModel = viewModel)
+                }
             }
         }
     }
 
     if (showClearDbDialog) {
         AlertDialog(
-            onDismissRequest = { showClearDbDialog = false },
+            onDismissRequest = { if (!isClearingDb) showClearDbDialog = false },
             title = { Text("确认清理全部本地数据？") },
             text = { Text("清理后所有收藏夹列表、曲库信息、分类将被全部清除，您需要重新添加并同步收藏夹") },
             confirmButton = {
@@ -431,13 +452,20 @@ fun SettingsScreen(
                             Toast.makeText(context, "已清空全部本地数据", Toast.LENGTH_SHORT).show()
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    enabled = !isClearingDb,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
                 ) {
-                    Text("确认清空")
+                    Text(if (isClearingDb) "清空中..." else "确认清空")
                 }
             },
             dismissButton = {
-                OutlinedButton(onClick = { showClearDbDialog = false }) {
+                OutlinedButton(
+                    onClick = { showClearDbDialog = false },
+                    enabled = !isClearingDb
+                ) {
                     Text("取消")
                 }
             }
@@ -520,40 +548,14 @@ fun SettingsScreen(
             isExporting = isExportingBackup,
             onExportSingleFile = { selectedIds, includeExtras ->
                 showBackupExportDialog = false
-                coroutineScope.launch {
-                    viewModel.buildMergedBackupFile(selectedIds, includeExtras).fold(
-                        onSuccess = { file ->
-                            pendingMergedBackupFile = file
-                            exportSingleFileLauncher.launch(file.fileName)
-                        },
-                        onFailure = { err ->
-                            viewModel.setBackupFeedback(
-                                TestFeedback(
-                                    isSuccess = false,
-                                    message = "准备备份失败：${err.message ?: "未知错误"}"
-                                )
-                            )
-                        }
-                    )
+                viewModel.prepareMergedBackupForExport(selectedIds, includeExtras) { suggestedName ->
+                    exportSingleFileLauncher.launch(suggestedName)
                 }
             },
             onExportSplitFiles = { selectedIds, includeExtras ->
                 showBackupExportDialog = false
-                coroutineScope.launch {
-                    viewModel.buildSplitBackupFiles(selectedIds, includeExtras).fold(
-                        onSuccess = { files ->
-                            pendingSplitBackupFiles = files
-                            exportDirectoryLauncher.launch(null)
-                        },
-                        onFailure = { err ->
-                            viewModel.setBackupFeedback(
-                                TestFeedback(
-                                    isSuccess = false,
-                                    message = "准备分文件备份失败：${err.message ?: "未知错误"}"
-                                )
-                            )
-                        }
-                    )
+                viewModel.prepareSplitBackupsForExport(selectedIds, includeExtras) {
+                    exportDirectoryLauncher.launch(null)
                 }
             },
             onDismiss = { showBackupExportDialog = false }
@@ -581,6 +583,7 @@ fun SettingsScreen(
         val promptSummary by viewModel.promptSummary.collectAsStateWithLifecycle()
         val isPreparingPrompts by viewModel.isPreparingPrompts.collectAsStateWithLifecycle()
         PromptExportDialog(
+            scopeLabel = activeScopeLabel,
             summary = promptSummary,
             isLoading = isPreparingPrompts,
             includeCatalogDirectHits = includeCatalogInPrompt,
@@ -657,6 +660,194 @@ fun SettingsScreen(
     }
 }
 
+@Composable
+private fun SettingsOverviewHome(
+    viewModel: SettingsViewModel,
+    onOpenPage: (SettingsPage) -> Unit
+) {
+    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val defaultVocalTrack by viewModel.defaultVocalTrack.collectAsStateWithLifecycle()
+    val playTargetMode by viewModel.playTargetMode.collectAsStateWithLifecycle()
+    val biliCookie by viewModel.biliCookie.collectAsStateWithLifecycle()
+    val biliUserName by viewModel.biliUserName.collectAsStateWithLifecycle()
+    val biliUserSummary by viewModel.biliUserSummary.collectAsStateWithLifecycle()
+    val isCookieExpired by viewModel.isCookieExpired.collectAsStateWithLifecycle()
+    val folders by viewModel.folders.collectAsStateWithLifecycle()
+    val aiConfig by viewModel.aiConfig.collectAsStateWithLifecycle()
+    val customCatalogs by viewModel.customCatalogs.collectAsStateWithLifecycle()
+    val isRecleaning by viewModel.isRecleaning.collectAsStateWithLifecycle()
+
+    val isLoggedIn = biliCookie.isNotBlank()
+    val accountLabel = when {
+        isLoggedIn && isCookieExpired -> "登录态已失效"
+        isLoggedIn -> biliUserName.ifBlank {
+            biliUserSummary.substringBefore(" (UID").trim().ifBlank { "已登录" }
+        }
+        else -> "游客模式"
+    }
+    val aiReady = aiConfig.apiKey.isNotBlank() && aiConfig.baseUrl.isNotBlank() && aiConfig.model.isNotBlank()
+    val aiSummary = buildString {
+        if (isRecleaning) {
+            append("正在清洗曲库中...")
+        } else if (aiReady) {
+            append("AI：${aiConfig.model}")
+        } else {
+            append("本地曲库与规则")
+        }
+        if (customCatalogs.isNotEmpty()) {
+            append(" · ${customCatalogs.size} 个自定义曲库")
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item(key = "nav_appearance_playback", contentType = "settings_nav") {
+            SettingsGroupNavCard(
+                icon = Icons.Rounded.Tune,
+                title = SettingsPage.APPEARANCE_PLAYBACK.title,
+                subtitle = "${themeMode.title} · ${defaultVocalTrack.label} · ${playTargetMode.label}",
+                onClick = { onOpenPage(SettingsPage.APPEARANCE_PLAYBACK) }
+            )
+        }
+        item(key = "nav_account_folders", contentType = "settings_nav") {
+            SettingsGroupNavCard(
+                icon = Icons.Rounded.AccountCircle,
+                title = SettingsPage.ACCOUNT_FOLDERS.title,
+                subtitle = "$accountLabel · ${folders.size} 个收藏夹",
+                badgeText = if (isLoggedIn && isCookieExpired) "需重登" else null,
+                isBadgeError = isLoggedIn && isCookieExpired,
+                onClick = { onOpenPage(SettingsPage.ACCOUNT_FOLDERS) }
+            )
+        }
+        item(key = "nav_ai_catalog", contentType = "settings_nav") {
+            SettingsGroupNavCard(
+                icon = Icons.Rounded.AutoAwesome,
+                title = SettingsPage.AI_CATALOG.title,
+                subtitle = aiSummary,
+                badgeText = if (isRecleaning) "清洗中" else null,
+                isBadgeError = false,
+                onClick = { onOpenPage(SettingsPage.AI_CATALOG) }
+            )
+        }
+        item(key = "nav_backup", contentType = "settings_nav") {
+            SettingsGroupNavCard(
+                icon = Icons.Rounded.UploadFile,
+                title = SettingsPage.BACKUP.title,
+                subtitle = if (folders.isNotEmpty()) {
+                    "已本地缓存 ${folders.size} 个收藏夹 · 支持 JSON 导出与恢复"
+                } else {
+                    "从本地 JSON 备份文件一键恢复曲库与歌单"
+                },
+                onClick = { onOpenPage(SettingsPage.BACKUP) }
+            )
+        }
+        item(key = "about", contentType = "about") {
+            Spacer(modifier = Modifier.height(2.dp))
+            AboutSectionHost(viewModel = viewModel)
+        }
+    }
+}
+
+@Composable
+private fun SettingsGroupNavCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    badgeText: String? = null,
+    isBadgeError: Boolean = false,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 68.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (!badgeText.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (isBadgeError) {
+                                MaterialTheme.colorScheme.errorContainer
+                            } else {
+                                MaterialTheme.colorScheme.primaryContainer
+                            }
+                        ) {
+                            Text(
+                                text = badgeText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isBadgeError) {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                },
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+}
 
 @Composable
 internal fun SettingsCard(
@@ -700,33 +891,58 @@ internal fun SettingsCard(
     }
 }
 
-
 @Composable
 internal fun FeedbackBanner(feedback: TestFeedback?) {
     feedback ?: return
+    val isWarningTone = feedback.isWarning
+    val isErrorTone = !feedback.isSuccess && !feedback.isWarning
+
     val containerColor = when {
-        feedback.isSuccess -> MaterialTheme.colorScheme.primaryContainer
-        feedback.isWarning -> MaterialTheme.colorScheme.surfaceContainerHigh
-        else -> MaterialTheme.colorScheme.errorContainer
+        isErrorTone -> MaterialTheme.colorScheme.errorContainer
+        isWarningTone -> MaterialTheme.colorScheme.secondaryContainer
+        else -> MaterialTheme.colorScheme.primaryContainer
     }
     val contentColor = when {
-        feedback.isSuccess -> MaterialTheme.colorScheme.onPrimaryContainer
-        feedback.isWarning -> MaterialTheme.colorScheme.onSurface
-        else -> MaterialTheme.colorScheme.onErrorContainer
+        isErrorTone -> MaterialTheme.colorScheme.onErrorContainer
+        isWarningTone -> MaterialTheme.colorScheme.onSecondaryContainer
+        else -> MaterialTheme.colorScheme.onPrimaryContainer
     }
+    val icon = when {
+        isErrorTone -> Icons.Rounded.ErrorOutline
+        isWarningTone -> Icons.Rounded.WarningAmber
+        else -> Icons.Rounded.CheckCircleOutline
+    }
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 10.dp),
+            .padding(top = 10.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
         shape = RoundedCornerShape(12.dp),
         color = containerColor
     ) {
-        Text(
-            text = feedback.message,
-            style = MaterialTheme.typography.bodySmall,
-            color = contentColor,
-            modifier = Modifier.padding(10.dp)
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier
+                    .padding(top = 1.dp)
+                    .size(16.dp)
+            )
+            Text(
+                text = feedback.message,
+                style = MaterialTheme.typography.bodySmall,
+                color = contentColor,
+                modifier = Modifier.weight(1f)
+            )
+        }
     }
 }
 
@@ -740,7 +956,7 @@ private fun AboutSectionHost(viewModel: SettingsViewModel) {
     val currentVersion = remember(context) {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull().orEmpty().ifBlank { "1.1.1" }
+        }.getOrNull().orEmpty().ifBlank { "未知" }
     }
 
     fun openExternalUrl(url: String) {
@@ -791,7 +1007,7 @@ private fun AboutSectionHost(viewModel: SettingsViewModel) {
 
             FilledTonalButton(
                 onClick = { viewModel.checkForUpdates(currentVersion) },
-                enabled = !isCheckingUpdate,
+                enabled = !isCheckingUpdate && currentVersion != "未知",
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                 modifier = Modifier
                     .weight(1f)
@@ -833,7 +1049,13 @@ private fun AboutSectionHost(viewModel: SettingsViewModel) {
             onDismissRequest = viewModel::dismissUpdateDialog,
             title = { Text("发现新版本 ${release.tagName}") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(
                         text = "当前版本：v${currentVersion.removePrefix("v")}  →  最新版本：${release.tagName}",
                         style = MaterialTheme.typography.labelMedium,
@@ -846,11 +1068,25 @@ private fun AboutSectionHost(viewModel: SettingsViewModel) {
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = release.releaseNotes.take(600),
+                                text = release.releaseNotes,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(10.dp)
                             )
+                        }
+                    }
+                    if (release.htmlUrl.isNotBlank()) {
+                        TextButton(
+                            onClick = { openExternalUrl(release.htmlUrl) },
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("查看完整更新日志", style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }

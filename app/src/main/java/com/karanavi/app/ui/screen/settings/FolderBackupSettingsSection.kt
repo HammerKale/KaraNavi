@@ -1,26 +1,14 @@
 package com.karanavi.app.ui.screen.settings
 
-import android.provider.DocumentsContract
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -29,36 +17,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.Cast
-import androidx.compose.material.icons.rounded.CastConnected
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Psychology
-import androidx.compose.material.icons.rounded.QrCode2
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.RestoreFromTrash
-import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.TravelExplore
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.VideoLibrary
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -66,62 +35,31 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.karanavi.app.data.db.dao.FolderWithStats
-import com.karanavi.app.data.repository.NamedBackupFile
-import com.karanavi.app.domain.model.CastQualityPreference
-import com.karanavi.app.domain.model.DlnaDevice
-import com.karanavi.app.domain.model.PlayTargetMode
-import com.karanavi.app.domain.model.ThemeMode
-import com.karanavi.app.ui.components.BiliAvatarImage
-import com.karanavi.app.ui.components.BiliCookieInputSheet
-import com.karanavi.app.ui.components.BiliQrLoginSheet
-import com.karanavi.app.ui.components.ClearFolderCacheConfirmDialog
-import com.karanavi.app.ui.components.FolderManagementDialogHost
-import com.karanavi.app.ui.components.PostLoginFolderImportDialog
-import com.karanavi.app.ui.components.SubScreenTopBar
-import com.karanavi.app.ui.components.TrashBinSheet
+import com.karanavi.app.data.repository.AppPreferencesStore
 import com.karanavi.app.ui.components.formatFolderSyncTime
-import com.karanavi.app.ui.util.LocalDlnaCastManager
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-
 
 @Composable
 internal fun LocalBackupSectionHost(
@@ -144,93 +82,76 @@ internal fun LocalBackupSectionHost(
     )
 }
 
-
 @Composable
-internal fun FolderDataManagementSection(
-    folders: List<FolderWithStats>,
+internal fun FolderManagementHeaderCard(
+    folderCount: Int,
     activeFolderId: Long,
-    onSelectFolder: (Long) -> Unit,
-    onAddFolderClick: () -> Unit,
-    onOpenFolderTrashClick: (FolderWithStats) -> Unit,
-    onClearFolderCacheClick: (FolderWithStats) -> Unit,
-    onDeleteFolderClick: (FolderWithStats) -> Unit,
-    onClearAllDbClick: () -> Unit
+    onAddFolderClick: () -> Unit
 ) {
+    val isAllFoldersMode = activeFolderId == AppPreferencesStore.ALL_FOLDERS_ID && folderCount >= 2
     SettingsCard(
         icon = Icons.Rounded.VideoLibrary,
-        title = "收藏夹与数据管理",
-        subtitle = "独立管理各个Bilibili收藏夹"
+        title = "已添加的收藏夹（$folderCount）",
+        subtitle = "独立管理各个 Bilibili 收藏夹的本地缓存与回收站，修改不会影响远端原收藏夹"
     ) {
-        if (folders.isEmpty()) {
+        if (isAllFoldersMode) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Layers,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "当前展示模式为「全部收藏夹」汇总视图",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+
+        if (folderCount == 0) {
             Text(
-                text = "当前暂未添加任何收藏夹，请先点击下方“新增收藏夹”或离线导入数据包",
+                text = "当前暂未添加任何收藏夹，点击下方「新增收藏夹」或前往「本地备份与恢复」导入数据包",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                folders.forEach { folder ->
-                    androidx.compose.runtime.key(folder.mediaId) {
-                        FolderManagementCard(
-                            folder = folder,
-                            isActive = activeFolderId == folder.mediaId,
-                            onSelectFolder = onSelectFolder,
-                            onOpenFolderTrashClick = onOpenFolderTrashClick,
-                            onClearFolderCacheClick = onClearFolderCacheClick,
-                            onDeleteFolderClick = onDeleteFolderClick
-                        )
-                    }
-                }
-            }
+            Spacer(modifier = Modifier.height(12.dp))
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        Button(
+            onClick = onAddFolderClick,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(42.dp)
         ) {
-            OutlinedButton(
-                onClick = onClearAllDbClick,
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(40.dp)
-            ) {
-                Icon(Icons.Rounded.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = "清空全部数据",
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-
-            Button(
-                onClick = onAddFolderClick,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(40.dp)
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = "新增收藏夹",
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
+            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = "新增收藏夹",
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                softWrap = false
+            )
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FolderManagementCard(
+internal fun FolderManagementCard(
     folder: FolderWithStats,
     isActive: Boolean,
     onSelectFolder: (Long) -> Unit,
@@ -242,17 +163,24 @@ private fun FolderManagementCard(
     val creatorLabel = folder.creatorName.ifBlank { "未知创建者" }
     val syncTimeLabel = remember(folder.lastSyncTime) { formatFolderSyncTime(folder.lastSyncTime) }
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         color = if (isActive) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
         } else {
-            MaterialTheme.colorScheme.surfaceContainer
+            MaterialTheme.colorScheme.surfaceContainerLow
         },
-        border = if (isActive) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+        border = BorderStroke(
+            width = if (isActive) 1.dp else 0.5.dp,
+            color = if (isActive) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+            }
+        ),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
@@ -269,6 +197,7 @@ private fun FolderManagementCard(
                     modifier = Modifier.weight(1f)
                 )
                 if (isActive) {
+                    Spacer(modifier = Modifier.width(8.dp))
                     Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = MaterialTheme.colorScheme.primaryContainer
@@ -303,8 +232,8 @@ private fun FolderManagementCard(
                     FilledTonalButton(
                         onClick = { onSelectFolder(folder.mediaId) },
                         shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(36.dp)
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier.height(40.dp)
                     ) {
                         Text(
                             text = "设为当前",
@@ -317,15 +246,15 @@ private fun FolderManagementCard(
                 OutlinedButton(
                     onClick = { onOpenFolderTrashClick(folder) },
                     shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(36.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    modifier = Modifier.height(40.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.RestoreFromTrash,
                         contentDescription = null,
                         modifier = Modifier.size(15.dp)
                     )
-                    Spacer(modifier = Modifier.width(3.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = if (folder.trashCount > 0) "回收站(${folder.trashCount})" else "回收站",
                         style = MaterialTheme.typography.labelMedium,
@@ -336,8 +265,8 @@ private fun FolderManagementCard(
                 OutlinedButton(
                     onClick = { onClearFolderCacheClick(folder) },
                     shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(36.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    modifier = Modifier.height(40.dp)
                 ) {
                     Text(
                         text = "清空缓存",
@@ -348,12 +277,12 @@ private fun FolderManagementCard(
                 }
                 TextButton(
                     onClick = { onDeleteFolderClick(folder) },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.height(36.dp)
+                    modifier = Modifier.height(40.dp)
                 ) {
                     Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(3.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "删除",
                         style = MaterialTheme.typography.labelMedium,
@@ -366,7 +295,62 @@ private fun FolderManagementCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun DangerClearAllDataCard(
+    hasFolders: Boolean,
+    isClearing: Boolean,
+    onClearAllDbClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f))
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "危险操作",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.error
+            )
+            Text(
+                text = "清空全部本地收藏夹、曲目及分类数据（不影响 Bilibili 原收藏夹）。此操作不可撤销，建议先在「本地备份与恢复」导出备份。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(
+                onClick = onClearAllDbClick,
+                enabled = hasFolders && !isClearing,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (hasFolders && !isClearing) {
+                        MaterialTheme.colorScheme.error.copy(alpha = 0.65f)
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant
+                    }
+                ),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(40.dp)
+            ) {
+                if (isClearing) {
+                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("清空中...", style = MaterialTheme.typography.labelMedium)
+                } else {
+                    Icon(Icons.Rounded.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("清空全部本地数据", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun LocalBackupSection(
@@ -380,7 +364,7 @@ private fun LocalBackupSection(
     SettingsCard(
         icon = Icons.Rounded.UploadFile,
         title = "本地曲库备份与恢复",
-        subtitle = "将收藏夹信息导出至本地或者从本地备份导入恢复"
+        subtitle = "支持导出单个合并 JSON 或按收藏夹分文件备份。恢复导入时将按收藏夹与曲目合并更新，不会清空备份中未包含的其他收藏夹。"
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -392,12 +376,12 @@ private fun LocalBackupSection(
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .height(40.dp)
+                    .height(42.dp)
             ) {
                 if (isExporting) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("打包中...", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                    Text("导出中...", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                 } else {
                     Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
@@ -411,7 +395,7 @@ private fun LocalBackupSection(
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .height(40.dp)
+                    .height(42.dp)
             ) {
                 if (isImporting) {
                     CircularProgressIndicator(
@@ -503,13 +487,17 @@ internal fun BackupExportDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable {
-                                    selectedIds = if (checked) {
-                                        selectedIds - folder.mediaId
-                                    } else {
-                                        selectedIds + folder.mediaId
+                                .toggleable(
+                                    value = checked,
+                                    role = Role.Checkbox,
+                                    onValueChange = { next ->
+                                        selectedIds = if (next) {
+                                            selectedIds + folder.mediaId
+                                        } else {
+                                            selectedIds - folder.mediaId
+                                        }
                                     }
-                                }
+                                )
                         ) {
                             Row(
                                 modifier = Modifier
@@ -519,13 +507,7 @@ internal fun BackupExportDialog(
                             ) {
                                 Checkbox(
                                     checked = checked,
-                                    onCheckedChange = {
-                                        selectedIds = if (checked) {
-                                            selectedIds - folder.mediaId
-                                        } else {
-                                            selectedIds + folder.mediaId
-                                        }
-                                    },
+                                    onCheckedChange = null,
                                     modifier = Modifier.size(34.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -565,32 +547,47 @@ internal fun BackupExportDialog(
                                     text = label,
                                     style = MaterialTheme.typography.labelMedium,
                                     maxLines = 1,
-                                    softWrap = false
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         )
                     }
                 }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { includePlaylistsAndHistory = !includePlaylistsAndHistory }
-                        .padding(vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Checkbox(
-                        checked = includePlaylistsAndHistory,
-                        onCheckedChange = { includePlaylistsAndHistory = it },
-                        modifier = Modifier.size(34.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "同时备份自建歌单与播放历史",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .toggleable(
+                                value = includePlaylistsAndHistory,
+                                role = Role.Checkbox,
+                                onValueChange = { includePlaylistsAndHistory = it }
+                            )
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = includePlaylistsAndHistory,
+                            onCheckedChange = null,
+                            modifier = Modifier.size(34.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "同时备份自建歌单与播放历史",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    if (exportMode == 1 && includePlaylistsAndHistory) {
+                        Text(
+                            text = "分文件模式下，歌单与历史会随第一个收藏夹文件一并导出",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 40.dp)
+                        )
+                    }
                 }
             }
         },

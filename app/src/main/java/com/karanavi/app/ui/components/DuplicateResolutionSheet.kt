@@ -1,6 +1,5 @@
 package com.karanavi.app.ui.components
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,13 +11,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -45,7 +44,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,12 +52,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.karanavi.app.data.db.dao.PendingRemovalVideoItem
 import com.karanavi.app.data.db.model.SongItem
 import com.karanavi.app.domain.dedup.DuplicateGroupAssigner
+import com.karanavi.app.domain.model.DefaultVocalTrack
+import java.util.Locale
+
+private data class PendingRemoteConfirmAction(
+    val title: String,
+    val message: String,
+    val onConfirm: () -> Unit
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,6 +86,9 @@ fun DuplicateResolutionSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var inspectingSong by remember { mutableStateOf<SongItem?>(null) }
     var syncRemoveFromRemote by remember(canRemoveFromRemote) { mutableStateOf(false) }
+    var showIgnoreAllConfirm by remember { mutableStateOf(false) }
+    var pendingRemoteConfirm by remember { mutableStateOf<PendingRemoteConfirmAction?>(null) }
+    val checkedIdsByGroup = remember { mutableStateMapOf<Int, Set<Long>>() }
 
     val pendingRemovalBvids = remember(pendingRemovalVideos) {
         pendingRemovalVideos.map { it.bvid }.toSet()
@@ -159,7 +169,7 @@ fun DuplicateResolutionSheet(
                     }
                     if (totalPendingCount > 0) {
                         TextButton(
-                            onClick = onIgnoreAll,
+                            onClick = { showIgnoreAllConfirm = true },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Text("全部保留", style = MaterialTheme.typography.labelMedium)
@@ -176,7 +186,11 @@ fun DuplicateResolutionSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable { syncRemoveFromRemote = !syncRemoveFromRemote }
+                        .toggleable(
+                            value = syncRemoveFromRemote,
+                            role = Role.Checkbox,
+                            onValueChange = { syncRemoveFromRemote = it }
+                        )
                 ) {
                     Row(
                         modifier = Modifier
@@ -186,7 +200,7 @@ fun DuplicateResolutionSheet(
                     ) {
                         Checkbox(
                             checked = syncRemoveFromRemote,
-                            onCheckedChange = { syncRemoveFromRemote = it },
+                            onCheckedChange = null,
                             modifier = Modifier.size(34.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
@@ -226,7 +240,7 @@ fun DuplicateResolutionSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 500.dp),
+                        .weight(1f, fill = false),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(bottom = 24.dp)
                 ) {
@@ -300,7 +314,18 @@ fun DuplicateResolutionSheet(
                                             Text("继续保留", style = MaterialTheme.typography.labelMedium)
                                         }
                                         Button(
-                                            onClick = { onRemovePendingVideo(video.bvid, syncRemoveFromRemote && isInvalidVideo) },
+                                            onClick = {
+                                                val willRemoveRemote = syncRemoveFromRemote && isInvalidVideo
+                                                if (willRemoveRemote) {
+                                                    pendingRemoteConfirm = PendingRemoteConfirmAction(
+                                                        title = "同步移出Bilibili收藏夹？",
+                                                        message = "将从本地移除「${video.title}」，并同步移出Bilibili原收藏夹（该远端操作不可在回收站撤销）。",
+                                                        onConfirm = { onRemovePendingVideo(video.bvid, true) }
+                                                    )
+                                                } else {
+                                                    onRemovePendingVideo(video.bvid, false)
+                                                }
+                                            },
                                             modifier = Modifier.weight(1f),
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = MaterialTheme.colorScheme.error,
@@ -379,7 +404,17 @@ fun DuplicateResolutionSheet(
                                             Text("继续保留", style = MaterialTheme.typography.labelMedium)
                                         }
                                         Button(
-                                            onClick = { onResolveGroup(emptyList(), listOf(song.id), syncRemoveFromRemote) },
+                                            onClick = {
+                                                if (syncRemoveFromRemote) {
+                                                    pendingRemoteConfirm = PendingRemoteConfirmAction(
+                                                        title = "同步移出Bilibili收藏夹？",
+                                                        message = "将从本地移除「${song.cleanSongName.ifBlank { song.videoTitle }}」，并同步移出Bilibili原收藏夹（远端操作不可在回收站撤销）。",
+                                                        onConfirm = { onResolveGroup(emptyList(), listOf(song.id), true) }
+                                                    )
+                                                } else {
+                                                    onResolveGroup(emptyList(), listOf(song.id), false)
+                                                }
+                                            },
                                             modifier = Modifier.weight(1f),
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = MaterialTheme.colorScheme.error,
@@ -415,18 +450,94 @@ fun DuplicateResolutionSheet(
                     }
 
                     items(groupedList, key = { it.key }, contentType = { "duplicate_group" }) { (groupKey, groupSongs) ->
+                        val defaultChecked = remember(groupKey, groupSongs) {
+                            val defaultBest = groupSongs.maxWithOrNull(
+                                compareBy<SongItem> { it.isStarred }.thenBy { it.hasVocalVariants }
+                            )
+                            if (defaultBest != null) setOf(defaultBest.id) else emptySet()
+                        }
+                        val validIds = remember(groupSongs) { groupSongs.map { it.id }.toSet() }
+                        val checkedIdSet = (checkedIdsByGroup[groupKey] ?: defaultChecked)
+                            .filterTo(mutableSetOf()) { it in validIds }
+
                         DuplicateGroupCard(
-                            groupKey = groupKey,
                             groupSongs = groupSongs,
+                            checkedIdSet = checkedIdSet,
+                            onCheckedChange = { updated -> checkedIdsByGroup[groupKey] = updated },
                             onInspectSong = { inspectingSong = it },
                             onResolveGroup = { keepIds, discardIds ->
-                                onResolveGroup(keepIds, discardIds, syncRemoveFromRemote && discardIds.isNotEmpty())
+                                val willRemoveRemote = syncRemoveFromRemote && discardIds.isNotEmpty()
+                                if (willRemoveRemote) {
+                                    pendingRemoteConfirm = PendingRemoteConfirmAction(
+                                        title = "同步移出Bilibili收藏夹？",
+                                        message = "将从本地移除 ${discardIds.size} 个未勾选版本，并同步移出Bilibili原收藏夹（远端移出不可在回收站撤销）。",
+                                        onConfirm = {
+                                            checkedIdsByGroup.remove(groupKey)
+                                            onResolveGroup(keepIds, discardIds, true)
+                                        }
+                                    )
+                                } else {
+                                    checkedIdsByGroup.remove(groupKey)
+                                    onResolveGroup(keepIds, discardIds, false)
+                                }
                             }
                         )
                     }
                 }
             }
         }
+    }
+
+    if (showIgnoreAllConfirm) {
+        AlertDialog(
+            onDismissRequest = { showIgnoreAllConfirm = false },
+            title = { Text("全部保留待确认项？") },
+            text = {
+                Text("将保留当前全部疑似重复版本以及已取消收藏/失效条目并清除待确认提示（已保留条目可在曲库中随时手动删除）。")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showIgnoreAllConfirm = false
+                        onIgnoreAll()
+                    }
+                ) {
+                    Text("确认全部保留")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showIgnoreAllConfirm = false }) {
+                    Text("取消")
+                }
+            }
+        )
+    }
+
+    pendingRemoteConfirm?.let { action ->
+        AlertDialog(
+            onDismissRequest = { pendingRemoteConfirm = null },
+            title = { Text(action.title) },
+            text = { Text(action.message) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingRemoteConfirm = null
+                        action.onConfirm()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) {
+                    Text("确认移除")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { pendingRemoteConfirm = null }) {
+                    Text("取消")
+                }
+            }
+        )
     }
 
     inspectingSong?.let { song ->
@@ -442,17 +553,12 @@ fun DuplicateResolutionSheet(
 
 @Composable
 private fun DuplicateGroupCard(
-    groupKey: Int,
     groupSongs: List<SongItem>,
+    checkedIdSet: Set<Long>,
+    onCheckedChange: (Set<Long>) -> Unit,
     onInspectSong: (SongItem) -> Unit,
     onResolveGroup: (keepIds: List<Long>, discardIds: List<Long>) -> Unit
 ) {
-    var checkedIdSet by remember(groupKey) {
-        val defaultBest = groupSongs.maxWithOrNull(
-            compareBy<SongItem> { it.isStarred }.thenBy { it.hasVocalVariants }
-        )
-        mutableStateOf(if (defaultBest != null) setOf(defaultBest.id) else emptySet())
-    }
     val (checkedSongs, uncheckedSongs) = remember(groupSongs, checkedIdSet) {
         groupSongs.partition { it.id in checkedIdSet }
     }
@@ -493,17 +599,19 @@ private fun DuplicateGroupCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable {
-                            checkedIdSet = if (isChecked) checkedIdSet - song.id else checkedIdSet + song.id
-                        }
+                        .toggleable(
+                            value = isChecked,
+                            role = Role.Checkbox,
+                            onValueChange = { checked ->
+                                onCheckedChange(if (checked) checkedIdSet + song.id else checkedIdSet - song.id)
+                            }
+                        )
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Checkbox(
                         checked = isChecked,
-                        onCheckedChange = { checked ->
-                            checkedIdSet = if (checked) checkedIdSet + song.id else checkedIdSet - song.id
-                        },
+                        onCheckedChange = null,
                         modifier = Modifier.size(40.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -614,6 +722,7 @@ private fun DuplicateSongInfoDialog(
     onOpenInBilibili: (pageNum: Int?) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val defaultVocalTrack = LocalDefaultVocalTrack.current
     val onVocalPage = song.onVocalPageNum
     val offVocalPage = song.offVocalPageNum
     val hasDistinctVocalPages = song.hasVocalVariants &&
@@ -621,9 +730,13 @@ private fun DuplicateSongInfoDialog(
         offVocalPage != null &&
         onVocalPage != offVocalPage
 
-    var targetPageNum by remember(song.id) {
+    var targetPageNum by remember(song.id, defaultVocalTrack) {
         mutableStateOf(
-            if (hasDistinctVocalPages) onVocalPage else song.pageNum
+            if (hasDistinctVocalPages) {
+                if (defaultVocalTrack == DefaultVocalTrack.ON_VOCAL) onVocalPage else offVocalPage
+            } else {
+                song.pageNum
+            }
         )
     }
 
@@ -712,7 +825,7 @@ private fun DuplicateSongInfoDialog(
                     }
                 }
 
-                if (hasDistinctVocalPages && onVocalPage != null && offVocalPage != null) {
+                if (hasDistinctVocalPages) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = "选择要跳转的Bilibili分P",
@@ -721,14 +834,14 @@ private fun DuplicateSongInfoDialog(
                         )
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(
-                                selected = targetPageNum == onVocalPage,
-                                onClick = { targetPageNum = onVocalPage },
-                                label = { Text("原唱 (P$onVocalPage)") }
-                            )
-                            FilterChip(
                                 selected = targetPageNum == offVocalPage,
                                 onClick = { targetPageNum = offVocalPage },
                                 label = { Text("伴奏 (P$offVocalPage)") }
+                            )
+                            FilterChip(
+                                selected = targetPageNum == onVocalPage,
+                                onClick = { targetPageNum = onVocalPage },
+                                label = { Text("原唱 (P$onVocalPage)") }
                             )
                         }
                     }
@@ -780,5 +893,5 @@ private fun formatSongDuration(seconds: Int): String {
     val safe = seconds.coerceAtLeast(0)
     val mins = safe / 60
     val secs = safe % 60
-    return "%d:%02d".format(mins, secs)
+    return String.format(Locale.US, "%d:%02d", mins, secs)
 }

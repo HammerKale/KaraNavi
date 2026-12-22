@@ -7,13 +7,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
@@ -35,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.karanavi.app.data.db.dao.PlaylistWithCount
 
@@ -50,6 +54,14 @@ fun AddToPlaylistSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var newPlaylistName by remember { mutableStateOf("") }
 
+    fun submitCreate() {
+        val name = newPlaylistName.trim()
+        if (name.isNotEmpty()) {
+            onCreateAndAdd(name)
+            newPlaylistName = ""
+        }
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState
@@ -57,6 +69,7 @@ fun AddToPlaylistSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
         ) {
@@ -75,20 +88,17 @@ fun AddToPlaylistSheet(
                     value = newPlaylistName,
                     onValueChange = { newPlaylistName = it },
                     label = { Text("新建歌单并加入") },
-                    placeholder = { Text("例如：豪俊金曲、司凤合集") },
+                    placeholder = { Text("例如：KTV 必唱、热场精选") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submitCreate() }),
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 FilledTonalIconButton(
-                    onClick = {
-                        val name = newPlaylistName.trim()
-                        if (name.isNotEmpty()) {
-                            onCreateAndAdd(name)
-                            newPlaylistName = ""
-                        }
-                    },
-                    enabled = newPlaylistName.isNotBlank()
+                    onClick = { submitCreate() },
+                    enabled = newPlaylistName.isNotBlank(),
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = "新建并加入")
                 }
@@ -109,7 +119,7 @@ fun AddToPlaylistSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 320.dp),
+                        .weight(1f, fill = false),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(playlists, key = { it.id }, contentType = { "playlist_option" }) { playlist ->
@@ -137,7 +147,9 @@ fun AddToPlaylistSheet(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = playlist.name,
-                                        style = MaterialTheme.typography.titleMedium
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = "${playlist.songCount} 首曲目",

@@ -8,6 +8,8 @@ import com.karanavi.app.data.repository.PlayHistoryRepository
 import com.karanavi.app.data.repository.PlaylistRepository
 import com.karanavi.app.data.repository.RemoteFavDealResult
 import com.karanavi.app.data.repository.SongRepository
+import com.karanavi.app.domain.model.UserErrorFormatter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -23,20 +25,32 @@ class SongActionDelegate(
     private val scope: CoroutineScope,
     private val folderRepository: FolderRepository? = null
 ) {
-    fun toggleStarred(song: SongItem) {
+    private fun launchSafe(block: suspend () -> Unit) {
         scope.launch {
+            try {
+                block()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                // Keep UI scope alive if a background DB/network write fails unexpectedly
+            }
+        }
+    }
+
+    fun toggleStarred(song: SongItem) {
+        launchSafe {
             songRepository.toggleStarred(song.id, song.isStarred)
         }
     }
 
     fun recordPlay(songId: Long) {
-        scope.launch {
+        launchSafe {
             playHistoryRepository.recordPlayHistory(songId)
         }
     }
 
     fun deleteSong(songId: Long) {
-        scope.launch {
+        launchSafe {
             songRepository.deleteSong(songId)
         }
     }
@@ -55,25 +69,31 @@ class SongActionDelegate(
         onDone: (String) -> Unit = {}
     ) {
         scope.launch {
-            val repo = folderRepository
-            val shouldCheckRemote = removeFromRemote &&
-                canModifyRemote &&
-                song.mediaId > 0L &&
-                repo != null
-            val (safeBvids, skippedMultiPart) = if (shouldCheckRemote) {
-                repo.partitionRemovableBvids(song.mediaId, listOf(song))
-            } else {
-                emptyList<String>() to 0
+            try {
+                val repo = folderRepository
+                val shouldCheckRemote = removeFromRemote &&
+                    canModifyRemote &&
+                    song.mediaId > 0L &&
+                    repo != null
+                val (safeBvids, skippedMultiPart) = if (shouldCheckRemote) {
+                    repo.partitionRemovableBvids(song.mediaId, listOf(song))
+                } else {
+                    emptyList<String>() to 0
+                }
+
+                songRepository.deleteSong(song.id)
+                onAfterLocalDelete()
+
+                val remoteResult = if (shouldCheckRemote) {
+                    repo.removeVideosFromRemoteFavorite(song.mediaId, safeBvids, skippedMultiPart)
+                } else null
+
+                onDone("已删除「${song.cleanSongName}」${formatRemoteDealSuffix(remoteResult)}")
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Throwable) {
+                onDone(UserErrorFormatter.format(e, "删除「${song.cleanSongName}」失败"))
             }
-
-            songRepository.deleteSong(song.id)
-            onAfterLocalDelete()
-
-            val remoteResult = if (shouldCheckRemote) {
-                repo.removeVideosFromRemoteFavorite(song.mediaId, safeBvids, skippedMultiPart)
-            } else null
-
-            onDone("已删除「${song.cleanSongName}」${formatRemoteDealSuffix(remoteResult)}")
         }
     }
 
@@ -84,7 +104,7 @@ class SongActionDelegate(
         language: String,
         categoryIds: List<Long>
     ) {
-        scope.launch {
+        launchSafe {
             songRepository.updateSongDetails(songId, songName, artist, language, categoryIds)
         }
     }
@@ -97,7 +117,7 @@ class SongActionDelegate(
 
     fun createCategory(mediaId: Long, name: String, onCreated: (Long) -> Unit) {
         if (mediaId <= 0L) return
-        scope.launch {
+        launchSafe {
             val id = categoryRepository.createIpCategory(mediaId, name)
             onCreated(id)
         }
@@ -109,7 +129,7 @@ class SongActionDelegate(
         onCreated: (Long, List<CategoryWithCount>) -> Unit
     ) {
         if (mediaId <= 0L) return
-        scope.launch {
+        launchSafe {
             val id = categoryRepository.createIpCategory(mediaId, name)
             val updated = categoryRepository.getCategoriesWithCountForFolderOnce(mediaId)
             onCreated(id, updated)
@@ -118,7 +138,7 @@ class SongActionDelegate(
 
     fun addSongsToPlaylist(playlistId: Long, songIds: List<Long>, onDone: () -> Unit = {}) {
         if (songIds.isEmpty()) return
-        scope.launch {
+        launchSafe {
             playlistRepository.addSongsToPlaylist(playlistId, songIds)
             onDone()
         }
@@ -131,7 +151,7 @@ class SongActionDelegate(
     fun createPlaylistAndAddSongs(name: String, songIds: List<Long>, onDone: () -> Unit = {}) {
         val trimmed = name.trim()
         if (trimmed.isEmpty() || songIds.isEmpty()) return
-        scope.launch {
+        launchSafe {
             val playlistId = playlistRepository.createPlaylist(trimmed)
             playlistRepository.addSongsToPlaylist(playlistId, songIds)
             onDone()
@@ -145,12 +165,13 @@ class SongActionDelegate(
     companion object {
         fun formatRemoteDealSuffix(result: RemoteFavDealResult?): String {
             if (result == null) return ""
+            val cleanError = result.errorMessage?.let { UserErrorFormatter.formatMessage(it, "请稍后重试") }
             return when {
                 result.authExpired -> "；移出Bilibili失败：登录已过期，请重新扫码"
                 result.failedCount > 0 && result.succeededCount > 0 ->
                     "；已移出Bilibili ${result.succeededCount} 个，失败 ${result.failedCount} 个"
                 result.failedCount > 0 ->
-                    "；移出Bilibili失败：${result.errorMessage ?: "请稍后重试"}"
+                    "；移出Bilibili失败：${cleanError ?: "请稍后重试"}"
                 result.succeededCount > 0 && result.skippedMultiPartCount > 0 ->
                     "，已移出Bilibili ${result.succeededCount} 个视频（跳过 ${result.skippedMultiPartCount} 个多P视频）"
                 result.succeededCount > 1 ->

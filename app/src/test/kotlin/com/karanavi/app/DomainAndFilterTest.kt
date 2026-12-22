@@ -13,7 +13,9 @@ import com.karanavi.app.data.repository.FolderRepository
 import com.karanavi.app.domain.classifier.ArtistExtractor
 import com.karanavi.app.domain.classifier.VocalSplitDetector
 import com.karanavi.app.domain.model.CastQualityPreference
+import com.karanavi.app.domain.model.DefaultVocalTrack
 import com.karanavi.app.domain.model.SongLanguage
+import com.karanavi.app.domain.model.UserErrorFormatter
 import com.karanavi.app.domain.model.VideoPageInfo
 import com.karanavi.app.ui.common.CategoryDisplayEntry
 import com.karanavi.app.ui.common.buildCategoryOverview
@@ -659,13 +661,74 @@ class DomainAndFilterTest {
 
         // 5. 排序项下拉全称与主界面筛选栏简称映射
         assertEquals("收藏顺序", SongSortOption.FAVORITE_ORDER.title)
-        assertEquals("默认", SongSortOption.FAVORITE_ORDER.chipTitle)
+        assertEquals("收藏", SongSortOption.FAVORITE_ORDER.chipTitle)
         assertEquals("歌曲名", SongSortOption.SONG_NAME.title)
         assertEquals("曲名", SongSortOption.SONG_NAME.chipTitle)
         assertEquals("分类名", SongSortOption.CATEGORY.title)
         assertEquals("分类", SongSortOption.CATEGORY.chipTitle)
         assertEquals("时长", SongSortOption.DURATION.title)
         assertEquals("时长", SongSortOption.DURATION.chipTitle)
+    }
+
+    @Test
+    fun defaultVocalTrack_and_enhancedSearch_and_errorFormatter_and_dlnaHelpersWorkAsExpected() {
+        val dualVocalSong = sampleSongItem(
+            id = 300L,
+            bvid = "BV1AB411c7mD",
+            pageNum = 2,
+            name = "アイドル",
+            artist = "YOASOBI",
+            lang = SongLanguage.JAPANESE.label,
+            hasVocal = true
+        )
+        // 默认原唱 & 切换默认伴奏
+        assertEquals(DefaultVocalTrack.ON_VOCAL, DefaultVocalTrack.fromStoredName(null))
+        assertEquals(1, resolveDefaultPlayPage(dualVocalSong, DefaultVocalTrack.ON_VOCAL))
+        assertEquals(2, resolveDefaultPlayPage(dualVocalSong, DefaultVocalTrack.OFF_VOCAL))
+
+        // 搜索增强：多词空格组合、平/片假名互通、BV号匹配
+        val songs = listOf(dualVocalSong)
+        assertEquals(1, HomeViewModel.filterSongs(songs, "yoasobi あいどる", QuickFilter.ALL, null).size)
+        assertEquals(1, HomeViewModel.filterSongs(songs, "BV1AB411c7mD", QuickFilter.ALL, null).size)
+        assertEquals(0, HomeViewModel.filterSongs(songs, "yoasobi 不存在", QuickFilter.ALL, null).size)
+
+        // 错误信息清理：不向用户泄露原始 HTML
+        val htmlErr = UserErrorFormatter.formatHttpError(502, "<html><body>Bad Gateway</body></html>")
+        assertFalse(htmlErr.contains("<html"))
+        assertTrue(htmlErr.contains("502"))
+
+        // DLNA RenderingControl 解析与时长/时间戳工具
+        val deviceXml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <root xmlns="urn:schemas-upnp-org:device-1-0">
+              <device>
+                <friendlyName>测试电视</friendlyName>
+                <UDN>uuid:test-tv-1</UDN>
+                <serviceList>
+                  <service>
+                    <serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType>
+                    <controlURL>/upnp/control/render</controlURL>
+                  </service>
+                  <service>
+                    <serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType>
+                    <controlURL>/upnp/control/avtransport</controlURL>
+                  </service>
+                </serviceList>
+              </device>
+            </root>
+        """.trimIndent()
+        val parsed = DlnaProtocolHelper.parseDeviceDescriptionXml(deviceXml, "http://192.168.1.10:49152/desc.xml")
+        assertNotNull(parsed)
+        assertEquals("http://192.168.1.10:49152/upnp/control/render", parsed!!.renderingControlUrl)
+        assertEquals("0:03:25", DlnaProtocolHelper.formatDlnaTime(205))
+        assertEquals(205, DlnaProtocolHelper.parseDlnaTimeToSeconds("00:03:25"))
+        val didlWithDuration = DlnaProtocolHelper.buildDidlLiteMetadata(
+            title = "Song",
+            artist = "Singer",
+            streamUrl = "http://example.com/a.mp4",
+            durationMs = 205_000L
+        )
+        assertTrue(didlWithDuration.contains("duration=\"0:03:25\""))
     }
 
     private fun sampleSongItem(

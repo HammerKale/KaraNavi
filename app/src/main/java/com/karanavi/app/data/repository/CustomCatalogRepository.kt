@@ -37,20 +37,21 @@ class CustomCatalogRepository(
     private val _customCatalogs = MutableStateFlow<List<CustomCatalogInfo>>(readIndexFromDisk())
     val customCatalogs: StateFlow<List<CustomCatalogInfo>> = _customCatalogs.asStateFlow()
 
-    private val _builtInSongCount = MutableStateFlow(0)
+    private val _builtInSongCount = MutableStateFlow(-1)
     val builtInSongCount: StateFlow<Int> = _builtInSongCount.asStateFlow()
 
     fun getMergedCatalog(): IdolmasterCatalog? {
         val payloads = loadCustomPayloads()
         val catalog = AndroidIdolmasterCatalog.getOrLoad(appContext, payloads)
-        if (catalog != null && _builtInSongCount.value != catalog.builtInEntryCount) {
-            _builtInSongCount.value = catalog.builtInEntryCount
+        val count = catalog?.builtInEntryCount ?: 0
+        if (_builtInSongCount.value != count) {
+            _builtInSongCount.value = count
         }
         return catalog
     }
 
     suspend fun ensureBuiltInCountLoaded() = withContext(Dispatchers.IO) {
-        if (_builtInSongCount.value <= 0) {
+        if (_builtInSongCount.value < 0) {
             getMergedCatalog()
         }
     }

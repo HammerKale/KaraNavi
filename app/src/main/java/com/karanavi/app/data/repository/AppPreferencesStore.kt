@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.karanavi.app.domain.model.CastPreferencesStore
 import com.karanavi.app.domain.model.CastQualityPreference
+import com.karanavi.app.domain.model.DefaultVocalTrack
 import com.karanavi.app.domain.model.DlnaDevice
 import com.karanavi.app.domain.model.PlayTargetMode
 import com.karanavi.app.domain.model.ThemeMode
@@ -51,6 +52,9 @@ class AppPreferencesStore(context: Context) : CastPreferencesStore {
     private val _showSongCovers = MutableStateFlow(prefs.getBoolean(KEY_SHOW_SONG_COVERS, true))
     val showSongCovers = _showSongCovers.asStateFlow()
 
+    private val _defaultVocalTrack = MutableStateFlow(loadDefaultVocalTrack())
+    val defaultVocalTrack = _defaultVocalTrack.asStateFlow()
+
     private val _playTargetMode = MutableStateFlow(loadPlayTargetMode())
     override val playTargetMode = _playTargetMode.asStateFlow()
 
@@ -67,6 +71,8 @@ class AppPreferencesStore(context: Context) : CastPreferencesStore {
 
     private val _savedDlnaDevice = MutableStateFlow(loadSavedDlnaDevice())
     override val savedDlnaDevice = _savedDlnaDevice.asStateFlow()
+
+    private val ignoredRemovalLock = Any()
 
     fun setThemeMode(mode: ThemeMode) {
         _themeMode.value = mode
@@ -166,6 +172,11 @@ class AppPreferencesStore(context: Context) : CastPreferencesStore {
         prefs.edit().putBoolean(KEY_SHOW_SONG_COVERS, enabled).apply()
     }
 
+    fun setDefaultVocalTrack(track: DefaultVocalTrack) {
+        _defaultVocalTrack.value = track
+        prefs.edit().putString(KEY_DEFAULT_VOCAL_TRACK, track.name).apply()
+    }
+
     override fun setPlayTargetMode(mode: PlayTargetMode) {
         _playTargetMode.value = mode
         prefs.edit().putString(KEY_PLAY_TARGET_MODE, mode.name).apply()
@@ -185,14 +196,63 @@ class AppPreferencesStore(context: Context) : CastPreferencesStore {
                 .remove(KEY_DLNA_NAME)
                 .remove(KEY_DLNA_LOCATION)
                 .remove(KEY_DLNA_CONTROL_URL)
+                .remove(KEY_DLNA_RENDERING_URL)
         } else {
             editor
                 .putString(KEY_DLNA_UDN, device.udn)
                 .putString(KEY_DLNA_NAME, device.friendlyName)
                 .putString(KEY_DLNA_LOCATION, device.locationUrl)
                 .putString(KEY_DLNA_CONTROL_URL, device.avTransportControlUrl)
+                .putString(KEY_DLNA_RENDERING_URL, device.renderingControlUrl)
         }
         editor.apply()
+    }
+
+    fun getIgnoredRemovalBvids(mediaId: Long): Set<String> {
+        if (mediaId <= 0L) return emptySet()
+        val prefix = "$mediaId:"
+        return synchronized(ignoredRemovalLock) {
+            prefs.getStringSet(KEY_IGNORED_REMOVAL_KEYS, emptySet())
+                .orEmpty()
+                .mapNotNull { key -> if (key.startsWith(prefix)) key.removePrefix(prefix) else null }
+                .toSet()
+        }
+    }
+
+    fun markIgnoredRemovals(mediaId: Long, bvids: Collection<String>) {
+        if (mediaId <= 0L || bvids.isEmpty()) return
+        synchronized(ignoredRemovalLock) {
+            val current = HashSet(prefs.getStringSet(KEY_IGNORED_REMOVAL_KEYS, emptySet()).orEmpty())
+            bvids.forEach { bvid ->
+                if (bvid.isNotBlank()) current.add("$mediaId:$bvid")
+            }
+            prefs.edit().putStringSet(KEY_IGNORED_REMOVAL_KEYS, current).apply()
+        }
+    }
+
+    fun unmarkIgnoredRemovals(mediaId: Long, bvids: Collection<String>) {
+        if (mediaId <= 0L || bvids.isEmpty()) return
+        synchronized(ignoredRemovalLock) {
+            val current = HashSet(prefs.getStringSet(KEY_IGNORED_REMOVAL_KEYS, emptySet()).orEmpty())
+            var changed = false
+            bvids.forEach { bvid ->
+                if (current.remove("$mediaId:$bvid")) changed = true
+            }
+            if (changed) {
+                prefs.edit().putStringSet(KEY_IGNORED_REMOVAL_KEYS, current).apply()
+            }
+        }
+    }
+
+    fun clearIgnoredRemovalsForFolder(mediaId: Long) {
+        if (mediaId <= 0L) return
+        val prefix = "$mediaId:"
+        synchronized(ignoredRemovalLock) {
+            val current = HashSet(prefs.getStringSet(KEY_IGNORED_REMOVAL_KEYS, emptySet()).orEmpty())
+            if (current.removeAll { it.startsWith(prefix) }) {
+                prefs.edit().putStringSet(KEY_IGNORED_REMOVAL_KEYS, current).apply()
+            }
+        }
     }
 
     fun consumeLegacyMediaIdIfNeeded(): Long? {
@@ -217,6 +277,12 @@ class AppPreferencesStore(context: Context) : CastPreferencesStore {
     private fun loadThemeMode(): ThemeMode {
         val raw = prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name
         return ThemeMode.entries.firstOrNull { it.name == raw } ?: ThemeMode.SYSTEM
+    }
+
+    private fun loadDefaultVocalTrack(): DefaultVocalTrack {
+        val raw = prefs.getString(KEY_DEFAULT_VOCAL_TRACK, DefaultVocalTrack.ON_VOCAL.name)
+            ?: DefaultVocalTrack.ON_VOCAL.name
+        return DefaultVocalTrack.entries.firstOrNull { it.name == raw } ?: DefaultVocalTrack.ON_VOCAL
     }
 
     private fun loadAiConfig(): AiConfig {
@@ -245,7 +311,8 @@ class AppPreferencesStore(context: Context) : CastPreferencesStore {
             udn = prefs.getString(KEY_DLNA_UDN, "") ?: controlUrl,
             friendlyName = prefs.getString(KEY_DLNA_NAME, "已保存电视") ?: "已保存电视",
             locationUrl = prefs.getString(KEY_DLNA_LOCATION, controlUrl) ?: controlUrl,
-            avTransportControlUrl = controlUrl
+            avTransportControlUrl = controlUrl,
+            renderingControlUrl = prefs.getString(KEY_DLNA_RENDERING_URL, "") ?: ""
         )
     }
 
@@ -264,6 +331,7 @@ class AppPreferencesStore(context: Context) : CastPreferencesStore {
         private const val KEY_BILI_USER_NAME = "bili_user_name"
         private const val KEY_BILI_USER_AVATAR = "bili_user_avatar"
         private const val KEY_SHOW_SONG_COVERS = "show_song_covers"
+        private const val KEY_DEFAULT_VOCAL_TRACK = "default_vocal_track"
         private const val KEY_PLAY_TARGET_MODE = "play_target_mode"
         private const val KEY_CAST_QUALITY_PREF = "cast_quality_pref"
         private const val KEY_BILI_COOKIE_EXPIRED = "bili_cookie_expired"
@@ -271,6 +339,8 @@ class AppPreferencesStore(context: Context) : CastPreferencesStore {
         private const val KEY_DLNA_NAME = "dlna_device_name"
         private const val KEY_DLNA_LOCATION = "dlna_device_location"
         private const val KEY_DLNA_CONTROL_URL = "dlna_device_control_url"
+        private const val KEY_DLNA_RENDERING_URL = "dlna_device_rendering_url"
+        private const val KEY_IGNORED_REMOVAL_KEYS = "ignored_pending_removal_keys"
 
         const val ALL_FOLDERS_ID = -1L
         const val NO_FOLDER_ID = 0L

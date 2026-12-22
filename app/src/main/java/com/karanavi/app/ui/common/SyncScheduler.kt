@@ -13,4 +13,6 @@ interface SyncScheduler {
     }
 
     fun startBatchSync(mediaIds: List<Long>, aiConfig: AiConfig = AiConfig())
+
+    fun cancelSync() {}
 }

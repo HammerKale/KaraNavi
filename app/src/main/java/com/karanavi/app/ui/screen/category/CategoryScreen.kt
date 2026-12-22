@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,11 +33,13 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.MergeType
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -80,15 +83,18 @@ import com.karanavi.app.ui.common.LocalTabChromeController
 import com.karanavi.app.ui.common.sortSubCategoriesForParent
 import com.karanavi.app.ui.components.AddToPlaylistSheet
 import com.karanavi.app.ui.components.AllFoldersReadOnlyDialog
+import com.karanavi.app.ui.components.CastTopBarIconButton
 import com.karanavi.app.ui.components.DeleteSongConfirmDialog
 import com.karanavi.app.ui.components.EmptyStateView
 import com.karanavi.app.ui.components.FolderManagementDialogHost
 import com.karanavi.app.ui.components.FolderSwitcherBox
 import com.karanavi.app.ui.components.LocalBottomBarInset
+import com.karanavi.app.ui.components.RandomSongDialog
 import com.karanavi.app.ui.components.ScrollableListWithScrollbar
 import com.karanavi.app.ui.components.SongEditSheet
 import com.karanavi.app.ui.components.SongListContent
 import com.karanavi.app.ui.components.SubScreenTopBar
+import com.karanavi.app.ui.components.pickNextRandomSong
 import com.karanavi.app.ui.util.AppTransitions
 import com.karanavi.app.ui.util.BiliPlayerLauncher
 import com.karanavi.app.ui.util.LocalSongPlaybackLauncher
@@ -164,9 +170,26 @@ fun CategoryScreen(
     var renamingIpCategory by remember { mutableStateOf<CategoryWithCount?>(null) }
     var renamingArtistCategory by remember { mutableStateOf<CategoryDisplayEntry.ArtistCategory?>(null) }
     var showReadOnlyEditDialog by remember { mutableStateOf(false) }
+    var readOnlyTargetFolderId by remember { mutableStateOf<Long?>(null) }
+    var randomCandidate by remember { mutableStateOf<SongItem?>(null) }
 
     if (showReadOnlyEditDialog) {
-        AllFoldersReadOnlyDialog(onDismiss = { showReadOnlyEditDialog = false })
+        val targetFolder = remember(readOnlyTargetFolderId, folders) {
+            readOnlyTargetFolderId?.let { id -> folders.firstOrNull { it.mediaId == id } }
+        }
+        AllFoldersReadOnlyDialog(
+            targetFolderTitle = targetFolder?.title?.ifBlank { "ml${targetFolder.mediaId}" },
+            onSwitchToTargetFolder = targetFolder?.let { folder ->
+                {
+                    viewModel.selectFolder(folder.mediaId)
+                    Toast.makeText(context, "已切换至「${folder.title}」", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDismiss = {
+                showReadOnlyEditDialog = false
+                readOnlyTargetFolderId = null
+            }
+        )
     }
 
     deletingSong?.let { song ->
@@ -212,6 +235,7 @@ fun CategoryScreen(
             else -> treeListState
         }
         tabChrome?.reportActiveListState(activeState, resetBottomBar = true)
+        tabChrome?.setBottomBarSuppressed(!isInDetail && isMergeMode)
     }
 
     // 仅在真正切换到不同的子页面时归零列表；从其他底部 Tab 切回时保持原滚动进度
@@ -267,6 +291,7 @@ fun CategoryScreen(
         modifier = modifier.fillMaxSize(),
         label = "categoryDetailTransition"
     ) { target ->
+        val bottomInset = LocalBottomBarInset.current
         if (target != CategoryDetailTarget.None) {
             val activeTitle = when (target) {
                 CategoryDetailTarget.Uncategorized -> "未分类"
@@ -293,7 +318,17 @@ fun CategoryScreen(
                         title = activeTitle,
                         subtitle = "${activeSongs.size} 首曲目",
                         onBack = viewModel::navigateBackFromDetail,
-                        windowInsets = WindowInsets(0, 0, 0, 0)
+                        windowInsets = WindowInsets(0, 0, 0, 0),
+                        actions = {
+                            if (activeSongs.isNotEmpty()) {
+                                IconButton(onClick = {
+                                    randomCandidate = pickNextRandomSong(activeSongs)
+                                }) {
+                                    Icon(Icons.Rounded.Shuffle, contentDescription = "分类内随机点歌")
+                                }
+                            }
+                            CastTopBarIconButton()
+                        }
                     )
                 }
             ) { innerPadding ->
@@ -301,7 +336,9 @@ fun CategoryScreen(
                     EmptyStateView(
                         icon = Icons.Rounded.Category,
                         title = "该分类下暂无歌曲",
-                        modifier = Modifier.padding(innerPadding)
+                        modifier = Modifier
+                            .padding(innerPadding)
+                            .padding(bottom = bottomInset)
                     )
                 } else {
                     SongListContent(
@@ -314,6 +351,7 @@ fun CategoryScreen(
                         onStarClick = viewModel::toggleStarred,
                         onEditClick = { song ->
                             if (isAllFoldersMode) {
+                                readOnlyTargetFolderId = song.mediaId
                                 showReadOnlyEditDialog = true
                             } else {
                                 editingSong = song
@@ -322,6 +360,7 @@ fun CategoryScreen(
                         onAddToPlaylistClick = { addToPlaylistSong = it },
                         onDeleteClick = { song ->
                             if (isAllFoldersMode) {
+                                readOnlyTargetFolderId = song.mediaId
                                 showReadOnlyEditDialog = true
                             } else {
                                 deletingSong = song
@@ -359,6 +398,9 @@ fun CategoryScreen(
                         },
                         windowInsets = WindowInsets(0, 0, 0, 0),
                         actions = {
+                            if (!isMergeMode) {
+                                CastTopBarIconButton()
+                            }
                             if (!isAllFoldersMode && categoriesWithCount.size >= 2) {
                                 if (isMergeMode) {
                                     TextButton(
@@ -372,7 +414,6 @@ fun CategoryScreen(
                                         Text("取消合并")
                                     }
                                 } else {
-                                    // 与左侧 FolderSwitcherBox 保持相同的圆角、上下内边距与 labelLarge 字号，视觉高度完全对齐
                                     Surface(
                                         onClick = {
                                             isMergeMode = true
@@ -412,12 +453,12 @@ fun CategoryScreen(
                     AnimatedVisibility(visible = !isAllFoldersMode && isMergeMode) {
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceContainer,
-                            tonalElevation = 4.dp,
-                            modifier = Modifier.padding(bottom = LocalBottomBarInset.current)
+                            tonalElevation = 4.dp
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .navigationBarsPadding()
                                     .padding(horizontal = 16.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
@@ -449,6 +490,7 @@ fun CategoryScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(innerPadding)
+                            .padding(bottom = bottomInset)
                     )
                 } else if (isMergeMode) {
                     CategoryMergeList(
@@ -472,6 +514,7 @@ fun CategoryScreen(
                         subCategoriesByParentId = categoryOverview.subCategoriesByParentId,
                         uncategorizedCount = categoryOverview.remainingUncategorized.size,
                         expandedCategoryIds = expandedCategoryIds,
+                        allowRename = !isAllFoldersMode,
                         onToggleExpand = viewModel::toggleCategoryExpanded,
                         onSelectCategory = viewModel::openCategory,
                         onLongClickCategory = { cat ->
@@ -594,6 +637,26 @@ fun CategoryScreen(
         )
     }
 
+    randomCandidate?.let { candidate ->
+        val canReroll = remember(candidate.id, currentDetailSongs) {
+            currentDetailSongs.any { it.id != candidate.id }
+        }
+        RandomSongDialog(
+            song = candidate,
+            canReroll = canReroll,
+            onReroll = {
+                randomCandidate = pickNextRandomSong(currentDetailSongs, excludeSongId = candidate.id)
+            },
+            onSing = { pageNum ->
+                randomCandidate = null
+                viewModel.recordPlay(candidate.id)
+                playbackLauncher?.openSong(context, candidate, pageNum)
+                    ?: BiliPlayerLauncher.openInBilibiliClient(context, candidate, pageNum)
+            },
+            onDismiss = { randomCandidate = null }
+        )
+    }
+
     if (showAddFolderDialog || deletingFolder != null) {
         val folderPreviewState by viewModel.folderPreviewState.collectAsStateWithLifecycle()
         val accountFoldersState by viewModel.accountFoldersState.collectAsStateWithLifecycle()
@@ -630,6 +693,7 @@ private fun CategoryTreeList(
     subCategoriesByParentId: Map<Long, List<CategoryWithCount>>,
     uncategorizedCount: Int,
     expandedCategoryIds: Set<Long>,
+    allowRename: Boolean = true,
     onToggleExpand: (Long) -> Unit,
     onSelectCategory: (CategoryWithCount) -> Unit,
     onLongClickCategory: (CategoryWithCount) -> Unit,
@@ -668,6 +732,7 @@ private fun CategoryTreeList(
                             entry = entry,
                             subCats = subCategoriesByParentId[cat.id].orEmpty(),
                             isExpanded = cat.id in expandedCategoryIds,
+                            allowRename = allowRename,
                             onToggleExpand = onToggleExpand,
                             onSelectCategory = onSelectCategory,
                             onLongClickCategory = onLongClickCategory
@@ -677,6 +742,7 @@ private fun CategoryTreeList(
                     is CategoryDisplayEntry.ArtistCategory -> {
                         ArtistCategoryCard(
                             entry = entry,
+                            allowRename = allowRename,
                             onSelectArtistCategory = onSelectArtistCategory,
                             onLongClickArtistCategory = onLongClickArtistCategory
                         )
@@ -739,6 +805,7 @@ private fun IpCategoryCard(
     entry: CategoryDisplayEntry.IpCategory,
     subCats: List<CategoryWithCount>,
     isExpanded: Boolean,
+    allowRename: Boolean = true,
     onToggleExpand: (Long) -> Unit,
     onSelectCategory: (CategoryWithCount) -> Unit,
     onLongClickCategory: (CategoryWithCount) -> Unit
@@ -766,7 +833,7 @@ private fun IpCategoryCard(
                             onLongClickCategory(cat)
                         }
                     )
-                    .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
+                    .padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
@@ -793,8 +860,21 @@ private fun IpCategoryCard(
                     text = "${entry.songCount} 首",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(end = 6.dp)
+                    modifier = Modifier.padding(end = 4.dp)
                 )
+                if (allowRename) {
+                    IconButton(
+                        onClick = { onLongClickCategory(cat) },
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = "重命名分类",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
                 if (subCats.isNotEmpty()) {
                     VerticalDivider(
                         modifier = Modifier.height(24.dp),
@@ -822,7 +902,7 @@ private fun IpCategoryCard(
 
             AnimatedVisibility(visible = isExpanded && subCats.isNotEmpty()) {
                 Column(
-                    modifier = Modifier.padding(start = 24.dp, end = 14.dp, bottom = 8.dp)
+                    modifier = Modifier.padding(start = 24.dp, end = 10.dp, bottom = 8.dp)
                 ) {
                     HorizontalDivider(
                         modifier = Modifier.padding(bottom = 4.dp),
@@ -840,7 +920,7 @@ private fun IpCategoryCard(
                                         onLongClickCategory(sub)
                                     }
                                 )
-                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
@@ -860,6 +940,19 @@ private fun IpCategoryCard(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            if (allowRename) {
+                                IconButton(
+                                    onClick = { onLongClickCategory(sub) },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Edit,
+                                        contentDescription = "重命名子分类",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -872,6 +965,7 @@ private fun IpCategoryCard(
 @Composable
 private fun ArtistCategoryCard(
     entry: CategoryDisplayEntry.ArtistCategory,
+    allowRename: Boolean = true,
     onSelectArtistCategory: (CategoryDisplayEntry.ArtistCategory) -> Unit,
     onLongClickArtistCategory: (CategoryDisplayEntry.ArtistCategory) -> Unit
 ) {
@@ -895,7 +989,7 @@ private fun ArtistCategoryCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
+                .padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -916,6 +1010,19 @@ private fun ArtistCategoryCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(end = 4.dp)
             )
+            if (allowRename) {
+                IconButton(
+                    onClick = { onLongClickArtistCategory(entry) },
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = "重命名歌手分类",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = null,
@@ -968,6 +1075,22 @@ private fun CategoryMergeList(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            item(key = "merge_hint", contentType = "merge_hint") {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 4.dp)
+                ) {
+                    Text(
+                        text = "提示：此处仅列出 IP 分类供合并；歌手分类支持长按或点击编辑重命名为相同歌手名以自动聚合。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
             items(orderedForMerge, key = { it.first.id }, contentType = { "merge_category" }) { (cat, depth) ->
                 val isChecked = cat.id in mergeSelectedIds
                 Surface(

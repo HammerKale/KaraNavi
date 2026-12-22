@@ -34,6 +34,10 @@ class HistoryViewModel(
         playHistoryRepository.getRecentHistory()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val playedAtMap: StateFlow<Map<Long, Long>> =
+        playHistoryRepository.getRecentPlayedAtMap()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
     val allPlaylists: StateFlow<List<PlaylistWithCount>> =
         playlistRepository.getAllPlaylistsWithCount()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())

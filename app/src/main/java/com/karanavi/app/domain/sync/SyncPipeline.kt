@@ -19,7 +19,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import java.time.Instant
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -831,7 +834,7 @@ object SyncPipeline {
             creatorName = folderInfo?.upper?.name.orEmpty(),
             creatorMid = folderInfo?.upper?.mid ?: 0L,
             folderMediaCount = folderInfo?.mediaCount ?: videoRecords.size,
-            exportedAtIso = Instant.now().toString(),
+            exportedAtIso = formatCurrentUtcIso(),
             stats = stats,
             videos = videoRecords,
             songs = finalSongs
@@ -929,5 +932,11 @@ object SyncPipeline {
         }
         val trimmed = rawIp.trim()
         return if (trimmed.isEmpty()) emptyList() else listOf(trimmed)
+    }
+
+    private fun formatCurrentUtcIso(): String {
+        val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
+        sdf.timeZone = TimeZone.getTimeZone("UTC")
+        return sdf.format(Date())
     }
 }

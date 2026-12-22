@@ -20,9 +20,11 @@ import com.karanavi.app.domain.model.AppReleaseInfo
 import com.karanavi.app.domain.model.AppUpdateGateway
 import com.karanavi.app.domain.model.CastQualityPreference
 import com.karanavi.app.domain.model.CustomCatalogInfo
+import com.karanavi.app.domain.model.DefaultVocalTrack
 import com.karanavi.app.domain.model.DlnaDevice
 import com.karanavi.app.domain.model.PlayTargetMode
 import com.karanavi.app.domain.model.ThemeMode
+import com.karanavi.app.domain.model.UserErrorFormatter
 import com.karanavi.app.ui.common.AccountFoldersUiState
 import com.karanavi.app.ui.common.FolderActionDelegate
 import com.karanavi.app.ui.common.FolderPreviewUiState
@@ -88,6 +90,7 @@ class SettingsViewModel(
 
     val themeMode: StateFlow<ThemeMode> = preferencesStore.themeMode
     val showSongCovers: StateFlow<Boolean> = preferencesStore.showSongCovers
+    val defaultVocalTrack: StateFlow<DefaultVocalTrack> = preferencesStore.defaultVocalTrack
     val playTargetMode: StateFlow<PlayTargetMode> = preferencesStore.playTargetMode
     val castQualityPreference: StateFlow<CastQualityPreference> = preferencesStore.castQualityPreference
     val savedDlnaDevice: StateFlow<DlnaDevice?> = preferencesStore.savedDlnaDevice
@@ -100,6 +103,9 @@ class SettingsViewModel(
     val isFetchingModels: StateFlow<Boolean> = aiController.isFetchingModels
     val isRecleaning: StateFlow<Boolean> = aiController.isRecleaning
     val recleanStatusText: StateFlow<String> = aiController.recleanStatusText
+    val recleanProgressCurrent: StateFlow<Int> = aiController.recleanProgressCurrent
+    val recleanProgressTotal: StateFlow<Int> = aiController.recleanProgressTotal
+    val recleanFeedback: StateFlow<TestFeedback?> = aiController.recleanFeedback
     val promptSummary: StateFlow<ManualLlmPromptSummary?> = aiController.promptSummary
     val isPreparingPrompts: StateFlow<Boolean> = aiController.isPreparingPrompts
     val manualAiFeedback: StateFlow<TestFeedback?> = aiController.manualAiFeedback
@@ -119,6 +125,7 @@ class SettingsViewModel(
     val importFeedback: StateFlow<TestFeedback?> = backupController.importFeedback
     val isImporting: StateFlow<Boolean> = backupController.isImporting
     val isExportingBackup: StateFlow<Boolean> = backupController.isExportingBackup
+    val isClearingDb: StateFlow<Boolean> = backupController.isClearingDb
     val trashFolderTarget: StateFlow<FolderWithStats?> = backupController.trashFolderTarget
     val trashSongsForTarget: StateFlow<List<SongItem>> = backupController.trashSongsForTarget
 
@@ -162,8 +169,10 @@ class SettingsViewModel(
 
     fun setThemeMode(mode: ThemeMode) = preferencesStore.setThemeMode(mode)
     fun setShowSongCovers(enabled: Boolean) = preferencesStore.setShowSongCovers(enabled)
+    fun setDefaultVocalTrack(track: DefaultVocalTrack) = preferencesStore.setDefaultVocalTrack(track)
     fun setPlayTargetMode(mode: PlayTargetMode) = preferencesStore.setPlayTargetMode(mode)
     fun setCastQualityPreference(pref: CastQualityPreference) = preferencesStore.setCastQualityPreference(pref)
+    fun clearSavedDlnaDevice() = preferencesStore.setSavedDlnaDevice(null)
 
     fun verifyCurrentLoginSilently() = accountController.verifyCurrentLoginSilently()
     fun startQrLogin(onLoginSuccess: (String) -> Unit = {}) = accountController.startQrLogin(onLoginSuccess)
@@ -181,6 +190,7 @@ class SettingsViewModel(
         aiController.fetchModels(apiKey, baseUrl, model, onComplete)
     fun recleanLocalLibrary(apiKey: String, baseUrl: String, model: String) =
         aiController.recleanLocalLibrary(apiKey, baseUrl, model)
+    fun cancelReclean() = aiController.cancelReclean()
     fun loadManualLlmPrompts(includeCatalogDirectHits: Boolean = false, batchSize: Int = 200) =
         aiController.loadManualLlmPrompts(includeCatalogDirectHits, batchSize)
     fun applyManualAiText(rawText: String, onApplied: () -> Unit = {}) =
@@ -195,6 +205,22 @@ class SettingsViewModel(
     fun clearFolderCache(mediaId: Long, onDone: () -> Unit) = backupController.clearFolderCache(mediaId, onDone)
     fun clearDatabase(onDone: () -> Unit) = backupController.clearDatabase(onDone)
     fun setBackupFeedback(feedback: TestFeedback) = backupController.setBackupFeedback(feedback)
+    fun prepareMergedBackupForExport(
+        selectedMediaIds: List<Long>,
+        includePlaylistsAndHistory: Boolean,
+        onReady: (String) -> Unit
+    ) = backupController.prepareMergedBackupForExport(selectedMediaIds, includePlaylistsAndHistory, onReady)
+    fun commitPendingMergedBackupWrite(writeFile: suspend (NamedBackupFile) -> Unit) =
+        backupController.commitPendingMergedBackupWrite(writeFile)
+    fun clearPendingMergedBackup() = backupController.clearPendingMergedBackup()
+    fun prepareSplitBackupsForExport(
+        selectedMediaIds: List<Long>,
+        includePlaylistsAndHistory: Boolean,
+        onReady: () -> Unit
+    ) = backupController.prepareSplitBackupsForExport(selectedMediaIds, includePlaylistsAndHistory, onReady)
+    fun commitPendingSplitBackupsWrite(writeFiles: suspend (List<NamedBackupFile>) -> Pair<Int, Int>) =
+        backupController.commitPendingSplitBackupsWrite(writeFiles)
+    fun clearPendingSplitBackups() = backupController.clearPendingSplitBackups()
     suspend fun buildMergedBackupFile(selectedMediaIds: List<Long>, includePlaylistsAndHistory: Boolean): Result<NamedBackupFile> =
         backupController.buildMergedBackupFile(selectedMediaIds, includePlaylistsAndHistory)
     suspend fun buildSplitBackupFiles(selectedMediaIds: List<Long>, includePlaylistsAndHistory: Boolean): Result<List<NamedBackupFile>> =
@@ -240,7 +266,7 @@ class SettingsViewModel(
                         importedFiles++
                         totalSongs += info.songCount
                     }.onFailure { err ->
-                        errors.add(err.message ?: "CSV 解析失败")
+                        errors.add(UserErrorFormatter.format(err, "CSV 解析失败"))
                     }
                 }
                 _catalogFeedback.value = when {
@@ -276,7 +302,7 @@ class SettingsViewModel(
                 .onFailure { err ->
                     _catalogFeedback.value = TestFeedback(
                         isSuccess = false,
-                        message = "移除失败：${err.message ?: "请重试"}"
+                        message = "移除失败：${UserErrorFormatter.format(err, "请重试")}"
                     )
                 }
         }
@@ -287,24 +313,27 @@ class SettingsViewModel(
         viewModelScope.launch {
             _isCheckingUpdate.value = true
             _updateFeedback.value = null
-            appUpdateGateway.checkLatestRelease(currentVersion)
-                .onSuccess { result ->
-                    if (result.hasUpdate) {
-                        _availableUpdateRelease.value = result.latestRelease
-                    } else {
+            try {
+                appUpdateGateway.checkLatestRelease(currentVersion)
+                    .onSuccess { result ->
+                        if (result.hasUpdate) {
+                            _availableUpdateRelease.value = result.latestRelease
+                        } else {
+                            _updateFeedback.value = TestFeedback(
+                                isSuccess = true,
+                                message = "当前已是最新版本（v${currentVersion.removePrefix("v")}）"
+                            )
+                        }
+                    }
+                    .onFailure { err ->
                         _updateFeedback.value = TestFeedback(
-                            isSuccess = true,
-                            message = "当前已是最新版本（v${currentVersion.removePrefix("v")}）"
+                            isSuccess = false,
+                            message = UserErrorFormatter.format(err, "检查更新失败，请检查网络后重试")
                         )
                     }
-                }
-                .onFailure { err ->
-                    _updateFeedback.value = TestFeedback(
-                        isSuccess = false,
-                        message = err.message ?: "检查更新失败，请检查网络后重试"
-                    )
-                }
-            _isCheckingUpdate.value = false
+            } finally {
+                _isCheckingUpdate.value = false
+            }
         }
     }
 
@@ -323,5 +352,6 @@ class SettingsViewModel(
     override fun onCleared() {
         super.onCleared()
         accountController.clear()
+        aiController.cancelReclean()
     }
 }

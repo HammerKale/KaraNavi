@@ -80,7 +80,10 @@ class BiliSearchDelegate(
                         activeQuery = query,
                         isSearching = false,
                         hasSearched = true,
-                        error = err.message ?: "搜索失败，请稍后重试"
+                        error = com.karanavi.app.domain.model.UserErrorFormatter.formatThrowable(
+                            err,
+                            "搜索失败，请稍后重试"
+                        )
                     )
                 }
             )
@@ -112,7 +115,13 @@ class BiliSearchDelegate(
                 onFailure = { err ->
                     _previewState.update { current ->
                         if (current.item?.bvid != item.bvid) current
-                        else current.copy(isLoading = false, error = err.message ?: "加载视频详情失败")
+                        else current.copy(
+                            isLoading = false,
+                            error = com.karanavi.app.domain.model.UserErrorFormatter.formatThrowable(
+                                err,
+                                "加载视频详情失败"
+                            )
+                        )
                     }
                 }
             )
@@ -145,7 +154,10 @@ class BiliSearchDelegate(
                 },
                 onFailure = { err ->
                     _previewState.update { it.copy(isCollecting = false) }
-                    onDone(false, "收藏失败：${err.message ?: "请稍后重试"}")
+                    onDone(
+                        false,
+                        "收藏失败：${com.karanavi.app.domain.model.UserErrorFormatter.formatThrowable(err, "请稍后重试")}"
+                    )
                 }
             )
         }

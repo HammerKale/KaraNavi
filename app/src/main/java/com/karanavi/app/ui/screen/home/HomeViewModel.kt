@@ -65,7 +65,7 @@ enum class SongSortOption(
     val chipTitle: String,
     val defaultAscending: Boolean
 ) {
-    FAVORITE_ORDER("收藏顺序", "默认", defaultAscending = false),
+    FAVORITE_ORDER("收藏顺序", "收藏", defaultAscending = false),
     SONG_NAME("歌曲名", "曲名", defaultAscending = true),
     CATEGORY("分类名", "分类", defaultAscending = true),
     DURATION("时长", "时长", defaultAscending = true)
@@ -334,6 +334,13 @@ class HomeViewModel(
         }
     }
 
+    fun resetFilters() {
+        _searchQuery.value = ""
+        _selectedFilter.value = QuickFilter.ALL
+        _selectedLanguage.value = null
+        biliSearchDelegate.clearSearch()
+    }
+
     fun buildSyncParams(): SyncRequestParams? {
         if (isAllFoldersMode.value) return null
         val currentId = activeFolderId.value.takeIf { it > 0L } ?: return null
@@ -344,9 +351,19 @@ class HomeViewModel(
     }
 
     fun startActiveFolderSync(): Boolean {
+        if (isAllFoldersMode.value) {
+            val ids = folders.value.map { it.mediaId }.filter { it > 0L }
+            if (ids.isEmpty()) return false
+            syncScheduler.startBatchSync(mediaIds = ids, aiConfig = aiConfig.value)
+            return true
+        }
         val params = buildSyncParams() ?: return false
         syncScheduler.startSync(params)
         return true
+    }
+
+    fun cancelSync() {
+        syncScheduler.cancelSync()
     }
 
     fun dismissSyncFeedback() {
@@ -546,6 +563,22 @@ class HomeViewModel(
     )
 
     companion object {
+        private fun normalizeForSearch(raw: String): String {
+            if (raw.isEmpty()) return ""
+            val nfkc = java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFKC)
+            return buildString(nfkc.length) {
+                for (ch in nfkc) {
+                    val lowered = ch.lowercaseChar()
+                    // 将片假名归一化为平假名，实现平/片假名互通搜索
+                    if (lowered in '\u30A1'..'\u30F6') {
+                        append((lowered.code - 0x60).toChar())
+                    } else {
+                        append(lowered)
+                    }
+                }
+            }
+        }
+
         internal fun filterSongs(
             allSongs: List<SongItem>,
             query: String,
@@ -557,21 +590,37 @@ class HomeViewModel(
             val langLabel = language?.label
             if (filter == QuickFilter.ALL && langLabel == null && !hasQuery) return allSongs
 
+            val tokens = if (hasQuery) {
+                normalizeForSearch(q)
+                    .split(Regex("""\s+"""))
+                    .filter { it.isNotEmpty() }
+            } else {
+                emptyList()
+            }
+
             return allSongs.filter { song ->
                 val matchesQuick = when (filter) {
                     QuickFilter.ALL -> true
                     QuickFilter.STARRED -> song.isStarred
                     QuickFilter.VOCAL_SPLIT -> song.hasVocalVariants
                 }
-                matchesQuick &&
-                    (langLabel == null || song.language == langLabel) &&
-                    (!hasQuery ||
-                        song.cleanSongName.contains(q, ignoreCase = true) ||
-                        song.cleanArtist?.contains(q, ignoreCase = true) == true ||
-                        song.partTitle.contains(q, ignoreCase = true) ||
-                        song.videoTitle.contains(q, ignoreCase = true) ||
-                        song.upperName.contains(q, ignoreCase = true) ||
-                        song.minCategoryName?.contains(q, ignoreCase = true) == true)
+                if (!matchesQuick) return@filter false
+                if (langLabel != null && song.language != langLabel) return@filter false
+                if (tokens.isEmpty()) return@filter true
+
+                val searchable = normalizeForSearch(
+                    buildString {
+                        append(song.cleanSongName)
+                        song.cleanArtist?.let { append(' ').append(it) }
+                        append(' ').append(song.partTitle)
+                        append(' ').append(song.videoTitle)
+                        append(' ').append(song.upperName)
+                        append(' ').append(song.bvid)
+                        song.minCategoryName?.let { append(' ').append(it) }
+                        song.language?.let { append(' ').append(it) }
+                    }
+                )
+                tokens.all { token -> searchable.contains(token) }
             }
         }
 

@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -74,7 +76,7 @@ internal fun CustomCatalogSectionHost(
     SettingsCard(
         icon = Icons.Rounded.LibraryMusic,
         title = "本地识别曲库",
-        subtitle = "清洗时将优先匹配下列曲目库信息，命中的条目默认跳过AI清洗"
+        subtitle = "清洗时将优先匹配下列曲目库信息，命中的条目默认跳过 AI 清洗"
     ) {
         Surface(
             shape = RoundedCornerShape(12.dp),
@@ -95,7 +97,11 @@ internal fun CustomCatalogSectionHost(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = if (builtInCount > 0) "${builtInCount}个歌曲条目" else "加载中...",
+                        text = when {
+                            builtInCount < 0 -> "加载中..."
+                            builtInCount == 0 -> "未检测到内置曲库条目"
+                            else -> "${builtInCount}个歌曲条目"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -167,10 +173,11 @@ internal fun CustomCatalogSectionHost(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "导入CSV曲库",
+                        text = "导入 CSV 曲库",
                         style = MaterialTheme.typography.labelMedium,
                         maxLines = 1,
-                        softWrap = false
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -193,7 +200,8 @@ internal fun CustomCatalogSectionHost(
                     text = "导出示例模板",
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = 1,
-                    softWrap = false
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -214,7 +222,7 @@ internal fun CustomCatalogSectionHost(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = "查看CSV格式说明",
+                    text = "查看 CSV 格式说明",
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = 1,
                     softWrap = false
@@ -238,7 +246,10 @@ internal fun CustomCatalogSectionHost(
                         viewModel.deleteCustomCatalog(target.id, target.displayName)
                         deletingCatalog = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
                 ) {
                     Text("移除")
                 }
@@ -326,9 +337,12 @@ private fun CustomCatalogFormatDialog(
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("自定义曲库CSV格式说明") },
+        title = { Text("自定义曲库 CSV 格式说明") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
                     text = "支持 UTF-8 与 Excel 默认 GBK 编码，自动识别表头，也可直接复用与内置偶像大师曲库相同的三列格式：",
                     style = MaterialTheme.typography.bodySmall,
@@ -358,7 +372,7 @@ private fun CustomCatalogFormatDialog(
                 onClick = {
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                     cm?.setPrimaryClip(ClipData.newPlainText("KaraNavi CSV格式说明", CUSTOM_CSV_FULL_GUIDE_TEXT))
-                    Toast.makeText(context, "已复制CSV格式说明", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "已复制 CSV 格式说明", Toast.LENGTH_SHORT).show()
                 }
             ) {
                 Icon(

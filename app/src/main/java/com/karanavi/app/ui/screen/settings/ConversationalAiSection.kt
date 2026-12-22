@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,14 +58,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.karanavi.app.data.repository.ManualLlmPromptSummary
+import com.karanavi.app.domain.model.UserErrorFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val MAX_DIRECT_SHARE_CHARS = 100_000
+
 @Composable
 internal fun ConversationalAiSection(
+    hasFolders: Boolean,
     isPreparingPrompts: Boolean,
     isApplyingManualAi: Boolean,
     manualAiFeedback: TestFeedback?,
@@ -74,8 +79,8 @@ internal fun ConversationalAiSection(
 ) {
     SettingsCard(
         icon = Icons.AutoMirrored.Rounded.Chat,
-        title = "AI手动清洗",
-        subtitle = "无需配置API Key，将待清洗曲目与规则提示词导出给AI对话，再把结果粘贴或导入回来即可"
+        title = "AI 手动清洗",
+        subtitle = "无需配置 API Key，将待清洗曲目与规则提示词导出给任意 AI 对话，再把结果粘贴或导入回填即可"
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -83,7 +88,7 @@ internal fun ConversationalAiSection(
         ) {
             FilledTonalButton(
                 onClick = onOpenExportClick,
-                enabled = !isPreparingPrompts,
+                enabled = hasFolders && !isPreparingPrompts,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                 modifier = Modifier
                     .weight(1f)
@@ -102,7 +107,7 @@ internal fun ConversationalAiSection(
 
             Button(
                 onClick = onOpenImportClick,
-                enabled = !isApplyingManualAi,
+                enabled = hasFolders && !isApplyingManualAi,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                 modifier = Modifier
                     .weight(1f)
@@ -123,6 +128,7 @@ internal fun ConversationalAiSection(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PromptExportDialog(
+    scopeLabel: String,
     summary: ManualLlmPromptSummary?,
     isLoading: Boolean,
     includeCatalogDirectHits: Boolean,
@@ -134,6 +140,7 @@ internal fun PromptExportDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var selectedBatchIdx by remember(summary) { mutableIntStateOf(0) }
+    var copiedBatchIndices by remember(summary) { mutableStateOf(emptySet<Int>()) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val saveTxtLauncher = rememberLauncherForActivityResult(
@@ -152,7 +159,11 @@ internal fun PromptExportDialog(
             writeResult.onSuccess {
                 Toast.makeText(context, "已导出全部待清洗提示词", Toast.LENGTH_SHORT).show()
             }.onFailure { error ->
-                Toast.makeText(context, "导出失败: ${error.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(
+                    context,
+                    "导出失败：${UserErrorFormatter.format(error, "无法写入文件")}",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
     }
@@ -173,10 +184,19 @@ internal fun PromptExportDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "导出待清洗提示词",
-                    style = MaterialTheme.typography.titleLarge
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "导出待清洗提示词",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                    Text(
+                        text = "作用范围：$scopeLabel",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 TextButton(onClick = onDismiss) {
                     Text("完成")
                 }
@@ -187,10 +207,11 @@ internal fun PromptExportDialog(
             FilterChip(
                 selected = includeCatalogDirectHits,
                 onClick = { onToggleIncludeCatalog(!includeCatalogDirectHits) },
+                enabled = !isLoading,
                 leadingIcon = if (includeCatalogDirectHits) {
                     { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
                 } else null,
-                label = { Text("包含已本地清洗曲目", style = MaterialTheme.typography.labelMedium) }
+                label = { Text("包含曲库直匹配条目", style = MaterialTheme.typography.labelMedium) }
             )
 
             Spacer(modifier = Modifier.height(6.dp))
@@ -211,6 +232,7 @@ internal fun PromptExportDialog(
                     FilterChip(
                         selected = batchSize == sizeOption,
                         onClick = { if (batchSize != sizeOption) onBatchSizeChange(sizeOption) },
+                        enabled = !isLoading,
                         label = { Text("$sizeOption", style = MaterialTheme.typography.labelSmall) }
                     )
                 }
@@ -231,14 +253,14 @@ internal fun PromptExportDialog(
                 }
                 summary.totalSongs == 0 -> {
                     Text(
-                        text = "本地曲库为空，请先同步Bilibili公开收藏夹或离线导入后再生成提示词",
+                        text = "本地曲库为空，请先同步 Bilibili 收藏夹或离线导入后再生成提示词",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 summary.candidateCount == 0 -> {
                     Text(
-                        text = "当前 ${summary.totalSongs} 首曲目均已经过本地清洗，如需全量重洗，可勾选上方“包含已本地清洗曲目”",
+                        text = "当前 ${summary.totalSongs} 首曲目均已由本地识别曲库直接命中或人工编辑；如需全量导出，可勾选上方“包含曲库直匹配条目”",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -263,12 +285,16 @@ internal fun PromptExportDialog(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             batches.forEachIndexed { idx, batch ->
+                                val isCopied = batch.batchIndex in copiedBatchIndices
                                 FilterChip(
                                     selected = idx == safeIdx,
                                     onClick = { selectedBatchIdx = idx },
                                     label = {
                                         Text(
-                                            "第${batch.batchIndex}批 (${batch.itemCount}首)",
+                                            text = buildString {
+                                                append("第${batch.batchIndex}批 (${batch.itemCount}首)")
+                                                if (isCopied) append(" ✓")
+                                            },
                                             style = MaterialTheme.typography.labelSmall
                                         )
                                     }
@@ -282,13 +308,11 @@ internal fun PromptExportDialog(
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 110.dp, max = 220.dp)
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         val preview = remember(activeBatch.promptText) {
-                            if (activeBatch.promptText.length > 2500) {
-                                activeBatch.promptText.take(2500) + "\n...（预览已截断，复制/导出将包含完整内容）"
+                            if (activeBatch.promptText.length > 1200) {
+                                activeBatch.promptText.take(1200) + "\n...（预览已截断，复制/导出将包含完整内容）"
                             } else {
                                 activeBatch.promptText
                             }
@@ -297,9 +321,9 @@ internal fun PromptExportDialog(
                             text = preview,
                             style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .verticalScroll(rememberScrollState())
-                                .padding(12.dp)
+                            maxLines = 12,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(12.dp)
                         )
                     }
 
@@ -316,9 +340,10 @@ internal fun PromptExportDialog(
                                     label = "KaraNavi AI Prompt",
                                     text = activeBatch.promptText
                                 )
+                                copiedBatchIndices = copiedBatchIndices + activeBatch.batchIndex
                                 Toast.makeText(
                                     context,
-                                    "已复制第 ${activeBatch.batchIndex} 批提示词（${activeBatch.itemCount} 首），去AI对话发送即可",
+                                    "已复制第 ${activeBatch.batchIndex} 批提示词（${activeBatch.itemCount} 首），去 AI 对话发送即可",
                                     Toast.LENGTH_SHORT
                                 ).show()
                             },
@@ -334,11 +359,23 @@ internal fun PromptExportDialog(
 
                         FilledTonalButton(
                             onClick = {
-                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, activeBatch.promptText)
+                                if (activeBatch.promptText.length > MAX_DIRECT_SHARE_CHARS) {
+                                    Toast.makeText(
+                                        context,
+                                        "本批文本过长，请点击下方导出 .txt 文件或减小每批条数",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                    return@FilledTonalButton
                                 }
-                                context.startActivity(Intent.createChooser(shareIntent, "发送本批提示词给AI"))
+                                runCatching {
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, activeBatch.promptText)
+                                    }
+                                    context.startActivity(Intent.createChooser(shareIntent, "发送本批提示词给 AI"))
+                                }.onFailure {
+                                    Toast.makeText(context, "无法唤起系统分享，请改用复制或导出文件", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         ) {
                             Icon(Icons.Rounded.Share, contentDescription = "分享", modifier = Modifier.size(16.dp))
@@ -354,7 +391,7 @@ internal fun PromptExportDialog(
                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "导出全部 ${summary.candidateCount} 首为.txt文件（适合传电脑处理）",
+                            text = "导出全部 ${summary.candidateCount} 首为 .txt 文件（适合传电脑处理）",
                             style = MaterialTheme.typography.labelMedium
                         )
                     }
@@ -393,29 +430,34 @@ internal fun ManualAiResultImportDialog(
             readResult.onSuccess { text ->
                 rawText = text
             }.onFailure { error ->
-                Toast.makeText(context, "读取失败: ${error.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(
+                    context,
+                    "读取失败：${UserErrorFormatter.format(error, "无法读取文件")}",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
     }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isApplying) onDismiss() },
         sheetState = sheetState
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
                 .verticalScroll(rememberScrollState())
         ) {
             Text(
-                text = "回填AI清洗结果",
+                text = "回填 AI 清洗结果",
                 style = MaterialTheme.typography.titleLarge
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "粘贴AI返回的JSON文本或选择JSON文件",
+                text = "粘贴 AI 返回的 JSON 文本或选择 JSON 文件",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -435,6 +477,7 @@ internal fun ManualAiResultImportDialog(
                             rawText = pasted
                         }
                     },
+                    enabled = !isApplying,
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -446,6 +489,7 @@ internal fun ManualAiResultImportDialog(
                     onClick = {
                         openFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                     },
+                    enabled = !isApplying,
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -459,7 +503,8 @@ internal fun ManualAiResultImportDialog(
             OutlinedTextField(
                 value = rawText,
                 onValueChange = { rawText = it },
-                label = { Text("AI返回的JSON内容") },
+                enabled = !isApplying,
+                label = { Text("AI 返回的 JSON 内容") },
                 placeholder = {
                     Text(
                         "{\n  \"items\": [\n    { \"id\": 12, \"song\": \"歌曲名\", \"artist\": \"歌手名\", \"ip\": null, \"lang\": \"日语\" }\n  ]\n}",
@@ -481,7 +526,10 @@ internal fun ManualAiResultImportDialog(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
             ) {
-                OutlinedButton(onClick = onDismiss) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    enabled = !isApplying
+                ) {
                     Text("关闭")
                 }
                 Spacer(modifier = Modifier.width(12.dp))

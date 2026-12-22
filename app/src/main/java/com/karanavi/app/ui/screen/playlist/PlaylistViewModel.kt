@@ -57,6 +57,9 @@ class PlaylistViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val allLibrarySongs: StateFlow<List<SongItem>> = songRepository.getAllDedupedSongs()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     fun openPlaylist(playlistId: Long) {
         _selectedPlaylistId.value = playlistId
     }
@@ -94,6 +97,26 @@ class PlaylistViewModel(
         val playlistId = _selectedPlaylistId.value ?: return
         viewModelScope.launch {
             playlistRepository.removeSongFromPlaylist(playlistId, songId)
+        }
+    }
+
+    fun addSongsToCurrentPlaylist(songIds: List<Long>, onDone: () -> Unit = {}) {
+        val playlistId = _selectedPlaylistId.value ?: return
+        if (songIds.isEmpty()) return
+        songActionDelegate.addSongsToPlaylist(playlistId, songIds, onDone)
+    }
+
+    fun moveSongInPlaylist(songId: Long, moveUp: Boolean) {
+        val playlistId = _selectedPlaylistId.value ?: return
+        val currentIds = playlistSongs.value.map { it.id }.distinct().toMutableList()
+        val index = currentIds.indexOf(songId)
+        if (index < 0) return
+        val targetIndex = if (moveUp) index - 1 else index + 1
+        if (targetIndex !in currentIds.indices) return
+        val moved = currentIds.removeAt(index)
+        currentIds.add(targetIndex, moved)
+        viewModelScope.launch {
+            playlistRepository.reorderPlaylistSongs(playlistId, currentIds)
         }
     }
 

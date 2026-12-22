@@ -1,5 +1,6 @@
 package com.karanavi.app.ui.components
 
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -8,13 +9,17 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
@@ -36,25 +42,27 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 data class QrLoginUiState(
     val isGenerating: Boolean = false,
@@ -63,6 +71,12 @@ data class QrLoginUiState(
     val statusText: String = "",
     val isExpired: Boolean = false,
     val errorText: String? = null
+)
+
+private val BILIBILI_PACKAGES = listOf(
+    "tv.danmaku.bili",
+    "com.bilibili.app.in",
+    "tv.danmaku.bilibilihd"
 )
 
 private fun generateQrImageBitmap(content: String, sizePx: Int = 384): ImageBitmap? {
@@ -86,25 +100,35 @@ private fun generateQrImageBitmap(content: String, sizePx: Int = 384): ImageBitm
 private fun openQrInBilibiliApp(context: Context, qrUrl: String) {
     if (qrUrl.isBlank()) return
     val encoded = Uri.encode(qrUrl)
-    val candidates = listOf(
-        Intent(Intent.ACTION_VIEW, Uri.parse("bilibili://browser/?url=$encoded")).apply {
-            setPackage("tv.danmaku.bili")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        },
-        Intent(Intent.ACTION_VIEW, Uri.parse(qrUrl)).apply {
-            setPackage("tv.danmaku.bili")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        },
-        Intent(Intent.ACTION_VIEW, Uri.parse(qrUrl)).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val candidates = buildList {
+        for (pkg in BILIBILI_PACKAGES) {
+            add(
+                Intent(Intent.ACTION_VIEW, Uri.parse("bilibili://browser/?url=$encoded")).apply {
+                    setPackage(pkg)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+            add(
+                Intent(Intent.ACTION_VIEW, Uri.parse(qrUrl)).apply {
+                    setPackage(pkg)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
         }
-    )
+        add(
+            Intent(Intent.ACTION_VIEW, Uri.parse(qrUrl)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
+    }
     for (intent in candidates) {
         val launched = runCatching {
             if (intent.resolveActivity(context.packageManager) != null) {
                 context.startActivity(intent)
                 true
-            } else false
+            } else {
+                false
+            }
         }.getOrDefault(false)
         if (launched) return
     }
@@ -137,6 +161,7 @@ fun BiliQrLoginSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -161,6 +186,13 @@ fun BiliQrLoginSheet(
                     .size(210.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(androidx.compose.ui.graphics.Color.White)
+                    .then(
+                        if (state.isExpired && !state.isGenerating) {
+                            Modifier.clickable(onClick = onRefreshQr)
+                        } else {
+                            Modifier
+                        }
+                    )
                     .padding(10.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -182,6 +214,33 @@ fun BiliQrLoginSheet(
                             tint = androidx.compose.ui.graphics.Color.Gray,
                             modifier = Modifier.size(64.dp)
                         )
+                    }
+                }
+                if (state.isExpired && !state.isGenerating) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.72f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "刷新二维码",
+                                tint = androidx.compose.ui.graphics.Color.White,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Text(
+                                text = "已过期，点击刷新",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = androidx.compose.ui.graphics.Color.White
+                            )
+                        }
                     }
                 }
             }
@@ -262,25 +321,56 @@ fun BiliCookieInputSheet(
     onSaveAndVerify: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var cookieInput by remember(currentCookie) { mutableStateOf(currentCookie) }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isVerifying) onDismiss() },
         sheetState = sheetState
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
                 .verticalScroll(rememberScrollState())
         ) {
-            Text(
-                text = "手动配置Bilibili Cookie",
-                style = MaterialTheme.typography.titleLarge
-            )
-            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "手动配置Bilibili Cookie",
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        val clip = cm?.primaryClip?.takeIf { it.itemCount > 0 }
+                            ?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+                        if (clip.isNotBlank()) {
+                            cookieInput = clip
+                        } else {
+                            Toast.makeText(context, "剪贴板为空", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    enabled = !isVerifying,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentPaste,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("粘贴", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = "支持直接粘贴浏览器复制的完整Cookie，或仅粘贴SESSDATA字段值；保存后将即时验证登录态",
                 style = MaterialTheme.typography.bodySmall,
@@ -292,6 +382,7 @@ fun BiliCookieInputSheet(
             OutlinedTextField(
                 value = cookieInput,
                 onValueChange = { cookieInput = it },
+                enabled = !isVerifying,
                 label = { Text("Cookie或SESSDATA") },
                 placeholder = { Text("SESSDATA=xxx; bili_jct=xxx; DedeUserID=xxx") },
                 minLines = 3,
@@ -321,7 +412,10 @@ fun BiliCookieInputSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
             ) {
-                OutlinedButton(onClick = onDismiss) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    enabled = !isVerifying
+                ) {
                     Text("取消")
                 }
                 Spacer(modifier = Modifier.width(12.dp))

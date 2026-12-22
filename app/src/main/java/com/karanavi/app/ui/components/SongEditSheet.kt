@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,6 +22,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -62,11 +64,14 @@ fun SongEditSheet(
         mutableStateOf(song.language ?: SongLanguage.MANDARIN.label)
     }
     val selectedCatIds = remember(song.id) { mutableStateListOf<Long>() }
+    var userTouchedCategories by remember(song.id) { mutableStateOf(false) }
 
-    // 异步查询 initialCategoryIds 返回后同步回显，解决打开弹窗瞬间勾选列表为空的 Bug
+    // 异步查询 initialCategoryIds 返回后同步回显；若用户已手动调整分类则不再覆盖用户选择
     LaunchedEffect(song.id, initialCategoryIds) {
-        selectedCatIds.clear()
-        selectedCatIds.addAll(initialCategoryIds)
+        if (!userTouchedCategories) {
+            selectedCatIds.clear()
+            selectedCatIds.addAll(initialCategoryIds)
+        }
     }
 
     ModalBottomSheet(
@@ -76,125 +81,136 @@ fun SongEditSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp)
-                .verticalScroll(rememberScrollState())
+                .imePadding()
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
             ) {
-                if (song.videoCoverUrl.isNotBlank()) {
-                    BiliCoverImage(
-                        url = song.videoCoverUrl,
-                        contentDescription = song.cleanSongName,
-                        widthPx = 200,
-                        heightPx = 128,
-                        placeholderIconSize = 20.dp,
-                        modifier = Modifier
-                            .size(width = 64.dp, height = 42.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "编辑歌曲信息",
-                        style = MaterialTheme.typography.titleLarge
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "原始分P: ${song.partTitle} (${song.bvid} P${song.pageNum})",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedTextField(
-                        value = songName,
-                        onValueChange = { songName = it },
-                        label = { Text("歌名") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    OutlinedTextField(
-                        value = artist,
-                        onValueChange = { artist = it },
-                        label = { Text("歌手 / 演唱者") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    if (song.videoCoverUrl.isNotBlank()) {
+                        BiliCoverImage(
+                            url = song.videoCoverUrl,
+                            contentDescription = song.cleanSongName,
+                            widthPx = 200,
+                            heightPx = 128,
+                            placeholderIconSize = 20.dp,
+                            modifier = Modifier
+                                .size(width = 64.dp, height = 42.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "编辑歌曲信息",
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "原始分P: ${song.partTitle} (${song.bvid} P${song.pageNum})",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
-                FilledTonalIconButton(
-                    onClick = {
-                        val temp = songName
-                        songName = artist
-                        artist = temp
-                    },
-                    shape = CircleShape,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SwapVert,
-                        contentDescription = "对调歌名与歌手",
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = "语言分类",
-                style = MaterialTheme.typography.titleSmall
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                SongLanguage.displayOrder.forEach { lang ->
-                    FilterChip(
-                        selected = selectedLanguage == lang.label,
-                        onClick = { selectedLanguage = lang.label },
-                        label = { Text(lang.label) }
-                    )
-                }
-            }
-
-            if (availableCategories.isNotEmpty() || onCreateCategory != null) {
                 Spacer(modifier = Modifier.height(16.dp))
-                CategoryPickerSection(
-                    title = "归属分类（可多选）",
-                    availableCategories = availableCategories,
-                    selectedCategoryIds = selectedCatIds.toList(),
-                    onToggleCategory = { catId ->
-                        if (selectedCatIds.contains(catId)) selectedCatIds.remove(catId)
-                        else selectedCatIds.add(catId)
-                    },
-                    onCreateCategory = onCreateCategory
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = songName,
+                            onValueChange = { songName = it },
+                            label = { Text("歌名") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        OutlinedTextField(
+                            value = artist,
+                            onValueChange = { artist = it },
+                            label = { Text("歌手 / 演唱者") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    FilledTonalIconButton(
+                        onClick = {
+                            val temp = songName
+                            songName = artist
+                            artist = temp
+                        },
+                        shape = CircleShape,
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SwapVert,
+                            contentDescription = "对调歌名与歌手",
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text(
+                    text = "语言分类",
+                    style = MaterialTheme.typography.titleSmall
                 )
+                Spacer(modifier = Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    SongLanguage.displayOrder.forEach { lang ->
+                        FilterChip(
+                            selected = selectedLanguage == lang.label,
+                            onClick = { selectedLanguage = lang.label },
+                            label = { Text(lang.label) }
+                        )
+                    }
+                }
+
+                if (availableCategories.isNotEmpty() || onCreateCategory != null) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    CategoryPickerSection(
+                        title = "归属分类（可多选）",
+                        availableCategories = availableCategories,
+                        selectedCategoryIds = selectedCatIds.toList(),
+                        onToggleCategory = { catId ->
+                            userTouchedCategories = true
+                            if (selectedCatIds.contains(catId)) selectedCatIds.remove(catId)
+                            else selectedCatIds.add(catId)
+                        },
+                        onCreateCategory = onCreateCategory
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
-
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.End
             ) {
                 OutlinedButton(onClick = onDismiss) {
@@ -203,14 +219,23 @@ fun SongEditSheet(
                 Spacer(modifier = Modifier.width(12.dp))
                 Button(
                     onClick = {
-                        onSave(songName, artist.ifBlank { null }, selectedLanguage, selectedCatIds.toList())
+                        val finalCatIds = if (!userTouchedCategories && selectedCatIds.isEmpty() && initialCategoryIds.isNotEmpty()) {
+                            initialCategoryIds
+                        } else {
+                            selectedCatIds.toList()
+                        }
+                        onSave(
+                            songName.trim(),
+                            artist.trim().ifBlank { null },
+                            selectedLanguage,
+                            finalCatIds
+                        )
                     },
                     enabled = songName.isNotBlank()
                 ) {
                     Text("保存")
                 }
             }
-            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 }

@@ -16,7 +16,10 @@ import com.karanavi.app.domain.classifier.LanguageClassifier
 import com.karanavi.app.domain.model.SongLanguage
 import com.karanavi.app.domain.sync.SyncAiConfig
 import com.karanavi.app.domain.sync.SyncPipeline
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -289,7 +292,7 @@ class LibraryAiCleanManager(
             return@withContext Result.failure(IllegalStateException("当前正在同步或清洗曲库，请稍候再试"))
         }
         try {
-            runCatching {
+            val outcome = runCatching {
                 val targetMediaIds = if (targetMediaId != null && targetMediaId > 0L) {
                     listOf(targetMediaId)
                 } else {
@@ -299,6 +302,7 @@ class LibraryAiCleanManager(
                     error("本地暂无收藏夹可清洗")
                 }
 
+                currentCoroutineContext().ensureActive()
                 onProgress(0, 0, "正在读取本地曲库缓存...")
 
                 data class RecleanEntry(
@@ -315,6 +319,7 @@ class LibraryAiCleanManager(
                 var catalogDirectHitCount = 0
 
                 for (mediaId in targetMediaIds) {
+                    currentCoroutineContext().ensureActive()
                     val activeSongs = songDao.getActiveSongsByMediaIdOnce(mediaId)
                     if (activeSongs.isEmpty()) continue
                     val videosByBvid = videoDao.getVideosByMediaIdOnce(mediaId).associateBy { it.bvid }
@@ -360,6 +365,7 @@ class LibraryAiCleanManager(
                     )
                 }
 
+                currentCoroutineContext().ensureActive()
                 val indicesForAi = entries.indices.filter { idx ->
                     val match = entries[idx].catalogMatch
                     match == null || match.isCover
@@ -397,8 +403,10 @@ class LibraryAiCleanManager(
                 val updatedEntities = ArrayList<SongEntity>(entries.size)
                 val ipPathsByMedia = linkedMapOf<Long, LinkedHashMap<Long, List<List<String>>>>()
                 val touchedByMediaId = linkedMapOf<Long, MutableSet<Long>>()
+                val reportStep = (entries.size / 20).coerceAtLeast(10)
 
                 entries.forEachIndexed { idx, entry ->
+                    if (idx % 25 == 0) currentCoroutineContext().ensureActive()
                     val song = entry.song
                     val video = entry.video
                     val tags = entry.tags
@@ -497,8 +505,13 @@ class LibraryAiCleanManager(
                     )
                     ipPathsByMedia.getOrPut(song.mediaId) { linkedMapOf() }[song.id] = prunedPaths
                     touchedByMediaId.getOrPut(song.mediaId) { HashSet() }.add(song.id)
+
+                    if (!canCallAi && ((idx + 1) % reportStep == 0 || idx == entries.lastIndex)) {
+                        onProgress(idx + 1, entries.size, "正在清洗本地曲目 (${idx + 1}/${entries.size})...")
+                    }
                 }
 
+                currentCoroutineContext().ensureActive()
                 onProgress(entries.size, entries.size, "正在写回本地曲库与分类...")
                 db.withTransaction {
                     songDao.updateSongs(updatedEntities)
@@ -521,6 +534,8 @@ class LibraryAiCleanManager(
                     lastAiError = lastAiError.get()
                 )
             }
+            outcome.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+            outcome
         } finally {
             syncStateHolder.releaseSyncLock()
         }

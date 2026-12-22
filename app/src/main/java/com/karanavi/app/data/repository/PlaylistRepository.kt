@@ -1,5 +1,6 @@
 package com.karanavi.app.data.repository
 
+import androidx.room.withTransaction
 import com.karanavi.app.data.db.AppDatabase
 import com.karanavi.app.data.db.dao.PlaylistWithCount
 import com.karanavi.app.data.db.entity.PlaylistEntity
@@ -14,7 +15,7 @@ import kotlinx.coroutines.withContext
  * 自建歌单仓储。
  */
 class PlaylistRepository(
-    db: AppDatabase
+    private val db: AppDatabase
 ) {
     private val playlistDao = db.playlistDao()
 
@@ -48,5 +49,14 @@ class PlaylistRepository(
 
     suspend fun removeSongFromPlaylist(playlistId: Long, songId: Long) = withContext(Dispatchers.IO) {
         playlistDao.removeSongFromPlaylist(playlistId, songId)
+    }
+
+    suspend fun reorderPlaylistSongs(playlistId: Long, orderedSongIds: List<Long>) = withContext(Dispatchers.IO) {
+        if (orderedSongIds.isEmpty()) return@withContext
+        db.withTransaction {
+            orderedSongIds.forEachIndexed { index, songId ->
+                playlistDao.updateSongSortOrder(playlistId, songId, index + 1)
+            }
+        }
     }
 }

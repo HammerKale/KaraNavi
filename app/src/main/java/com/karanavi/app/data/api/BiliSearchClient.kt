@@ -100,7 +100,7 @@ class BiliSearchClient(
     private val htmlTagRegex = Regex("<[^>]+>")
     private val whitespaceRegex = Regex("\\s+")
     private val karaokeKeywordRegex = Regex(
-        "(?i)(ktv|卡拉\\s*ok|伴奏|纯伴奏|消音|off\\s*vocal|instrumental|ニコカラ|カラオケ|ビリカラ)"
+        "(?i)(ktv|karaoke|卡拉\\s*ok|伴奏|纯伴奏|消音|off\\s*vocal|instrumental|ニコカラ|カラオケ|ビリカラ|노래방)"
     )
 
     private val defaultKaraokeSuffixes = listOf("KTV", "卡拉OK", "ニコカラ")

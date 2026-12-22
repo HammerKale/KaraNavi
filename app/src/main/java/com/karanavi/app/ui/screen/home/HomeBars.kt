@@ -129,12 +129,12 @@ internal fun HomeTopAppBar(
         },
         actions = {
             val defaultActionTint = MaterialTheme.colorScheme.onSurfaceVariant
-            CastActionIconButton(defaultTint = defaultActionTint)
-            if (!isAllFoldersMode) {
+            com.karanavi.app.ui.components.CastTopBarIconButton(defaultTint = defaultActionTint)
+            if (!isAllFoldersMode || folders.isNotEmpty()) {
                 IconButton(onClick = onSyncClick, enabled = !isSyncing) {
                     Icon(
                         imageVector = Icons.Outlined.Sync,
-                        contentDescription = "同步收藏夹",
+                        contentDescription = if (isAllFoldersMode) "同步全部收藏夹" else "同步收藏夹",
                         tint = if (isSyncing) MaterialTheme.colorScheme.primary else defaultActionTint,
                         modifier = Modifier.size(22.dp)
                     )
@@ -142,15 +142,34 @@ internal fun HomeTopAppBar(
             }
             IconButton(onClick = onSettingsClick) {
                 if (isBiliLoggedIn && biliUserAvatar.isNotBlank()) {
-                    BiliAvatarImage(
-                        url = biliUserAvatar,
-                        contentDescription = "设置与账号",
-                        placeholderIconSize = 14.dp,
-                        modifier = Modifier
-                            .size(26.dp)
-                            .clip(CircleShape)
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                    )
+                    Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                        BiliAvatarImage(
+                            url = biliUserAvatar,
+                            contentDescription = "设置与账号",
+                            placeholderIconSize = 14.dp,
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.background),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(13.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Settings,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(9.dp)
+                                )
+                            }
+                        }
+                    }
                 } else {
                     Icon(
                         imageVector = Icons.Outlined.Settings,
@@ -368,9 +387,19 @@ internal fun FilterChipStrip(
                 .padding(horizontal = 16.dp)
         ) {
             QuickFilter.entries.forEach { filter ->
+                val chipSelected = if (filter == QuickFilter.ALL) {
+                    selectedFilter == QuickFilter.ALL && selectedLanguage == null
+                } else {
+                    selectedFilter == filter
+                }
                 HomeFilterChip(
-                    selected = selectedFilter == filter,
-                    onClick = { onFilterSelected(filter) },
+                    selected = chipSelected,
+                    onClick = {
+                        onFilterSelected(filter)
+                        if (filter == QuickFilter.ALL && selectedLanguage != null) {
+                            onLanguageSelected(null)
+                        }
+                    },
                     label = filter.title
                 )
             }
@@ -392,16 +421,30 @@ internal fun FilterChipStrip(
                     expanded = showLanguageMenu,
                     onDismissRequest = { showLanguageMenu = false }
                 ) {
+                    val isAllLang = selectedLanguage == null
                     DropdownMenuItem(
-                        text = { Text("全部语种") },
+                        text = {
+                            Text(
+                                text = "全部语种",
+                                fontWeight = if (isAllLang) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (isAllLang) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            )
+                        },
                         onClick = {
                             onLanguageSelected(null)
                             showLanguageMenu = false
                         }
                     )
                     SongLanguage.displayOrder.forEach { lang ->
+                        val isLangSelected = selectedLanguage == lang
                         DropdownMenuItem(
-                            text = { Text(lang.label) },
+                            text = {
+                                Text(
+                                    text = lang.label,
+                                    fontWeight = if (isLangSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isLangSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                            },
                             onClick = {
                                 onLanguageSelected(lang)
                                 showLanguageMenu = false
@@ -601,9 +644,13 @@ private fun FilterChipRow(
 internal fun HomeUtilityBar(
     songCount: Int,
     pendingConfirmCount: Int,
+    trashCount: Int = 0,
     isSelectionMode: Boolean,
     canToggleSelection: Boolean,
+    showQuickBiliSearch: Boolean = false,
     onDuplicateClick: () -> Unit,
+    onTrashClick: () -> Unit = {},
+    onQuickBiliSearch: () -> Unit = {},
     onRandomPlay: () -> Unit,
     onToggleSelectionMode: () -> Unit
 ) {
@@ -651,41 +698,79 @@ internal fun HomeUtilityBar(
                         )
                     }
                 }
+            } else if (trashCount > 0 && !isSelectionMode && canToggleSelection) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onTrashClick)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = "回收站 $trashCount",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
         }
 
-        if (!isSelectionMode && songCount > 0) {
+        if (!isSelectionMode) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                TextButton(
-                    onClick = onRandomPlay,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                    modifier = Modifier.height(36.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Shuffle,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("随机点歌", style = MaterialTheme.typography.labelMedium)
+                if (showQuickBiliSearch) {
+                    TextButton(
+                        onClick = onQuickBiliSearch,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Text("搜B站", style = MaterialTheme.typography.labelMedium)
+                    }
                 }
 
-                if (canToggleSelection) {
+                if (songCount > 0) {
                     TextButton(
-                        onClick = onToggleSelectionMode,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        onClick = onRandomPlay,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         modifier = Modifier.height(36.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Checklist,
+                            imageVector = Icons.Rounded.Shuffle,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("多选", style = MaterialTheme.typography.labelMedium)
+                        Text("随机点歌", style = MaterialTheme.typography.labelMedium)
+                    }
+
+                    if (canToggleSelection) {
+                        TextButton(
+                            onClick = onToggleSelectionMode,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Checklist,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("多选", style = MaterialTheme.typography.labelMedium)
+                        }
                     }
                 }
             }

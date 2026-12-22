@@ -30,17 +30,22 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.karanavi.app.data.repository.SyncState
 
 /**
- * 仅在同步进行中、出错或刚完成时展示的轻量级状态条，空闲时不占用首屏空间
+ * 仅在同步进行中、出错或刚完成时展示的轻量级状态条，空闲时不占用首屏空间。
+ * 同步进行中支持一键取消。
  */
 @Composable
 fun SyncBanner(
     syncState: SyncState,
     onDismiss: () -> Unit,
+    onCancel: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val visible = syncState.isSyncing || syncState.error != null || syncState.message.isNotBlank()
@@ -66,7 +71,8 @@ fun SyncBanner(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 12.dp, bottom = 2.dp),
+                .padding(top = 10.dp, bottom = 2.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
             shape = RoundedCornerShape(12.dp),
             color = containerColor
         ) {
@@ -114,16 +120,29 @@ fun SyncBanner(
                         )
                     }
 
-                    if (!syncState.isSyncing) {
+                    if (syncState.isSyncing && onCancel != null) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        TextButton(
+                            onClick = onCancel,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Text(
+                                text = "取消",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    } else if (!syncState.isSyncing) {
                         Spacer(modifier = Modifier.width(6.dp))
                         TextButton(
                             onClick = onDismiss,
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                             colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
-                            modifier = Modifier.height(30.dp)
+                            modifier = Modifier.height(34.dp)
                         ) {
                             Text(
-                                text = if (isError) "关闭" else "完成",
+                                text = "关闭",
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }

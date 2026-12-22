@@ -9,6 +9,7 @@ import com.karanavi.app.data.db.entity.SongEntity
 import com.karanavi.app.data.db.entity.TagEntity
 import com.karanavi.app.data.db.entity.VideoEntity
 import com.karanavi.app.domain.classifier.IdolmasterCatalog
+import com.karanavi.app.domain.model.UserErrorFormatter
 import com.karanavi.app.domain.sync.AiSongCleanerGateway
 import com.karanavi.app.domain.sync.ExistingVideoSnapshot
 import com.karanavi.app.domain.sync.FavoriteRemoteGateway
@@ -18,9 +19,13 @@ import com.karanavi.app.domain.sync.RemoteFolderInfo
 import com.karanavi.app.domain.sync.RemoteMediaItem
 import com.karanavi.app.domain.sync.SyncAiConfig
 import com.karanavi.app.domain.sync.SyncPipeline
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * 曲库并发增量同步编排器：协调远端拉取、SyncPipeline 清洗、事务写库与同步进度广播。
@@ -34,12 +39,14 @@ class LibrarySyncOrchestrator(
     private val folderRepository: FolderRepository,
     private val songRepository: SongRepository,
     private val categoryRepository: CategoryRepository,
+    private val preferencesStore: AppPreferencesStore? = null,
     private val catalogProvider: () -> IdolmasterCatalog? = { null },
     private val onPossibleAuthError: (suspend () -> Unit)? = null
 ) {
     private val folderDao = db.favoriteFolderDao()
     private val videoDao = db.videoDao()
     private val songDao = db.songDao()
+    private val activeJobRef = AtomicReference<Job?>(null)
 
     val syncState: StateFlow<SyncState> = syncStateHolder.syncState
 
@@ -47,18 +54,28 @@ class LibrarySyncOrchestrator(
         syncStateHolder.clearFeedback()
     }
 
-    suspend fun syncFavoriteBatch(mediaIds: List<Long>, aiConfig: AiConfig = AiConfig()) = withContext(Dispatchers.IO) {
-        val uniqueIds = mediaIds.filter { it > 0L }.distinct()
-        if (uniqueIds.isEmpty()) return@withContext
-        if (uniqueIds.size == 1) {
-            syncFavorites(uniqueIds.first(), aiConfig)
-            return@withContext
-        }
-        if (!syncStateHolder.tryAcquireSyncLock()) return@withContext
+    fun cancelActiveSync() {
+        activeJobRef.getAndSet(null)?.cancel(CancellationException("用户取消同步"))
+    }
 
+    suspend fun syncFavoriteBatch(mediaIds: List<Long>, aiConfig: AiConfig = AiConfig()): Boolean = withContext(Dispatchers.IO) {
+        val uniqueIds = mediaIds.filter { it > 0L }.distinct()
+        if (uniqueIds.isEmpty()) return@withContext false
+        if (uniqueIds.size == 1) {
+            return@withContext syncFavorites(uniqueIds.first(), aiConfig)
+        }
+        if (!syncStateHolder.tryAcquireSyncLock()) {
+            syncStateHolder.setState(
+                SyncState(isSyncing = false, error = "当前正在同步或清洗曲库，请稍候再试")
+            )
+            return@withContext false
+        }
+
+        val currentJob = currentCoroutineContext()[Job]
+        activeJobRef.set(currentJob)
         try {
             var successCount = 0
-            val failedNames = mutableListOf<String>()
+            val failedDetails = mutableListOf<String>()
 
             uniqueIds.forEachIndexed { idx, mediaId ->
                 val folderTitle = folderDao.getFolderById(mediaId)?.title?.takeIf { it.isNotBlank() } ?: "ml$mediaId"
@@ -67,12 +84,14 @@ class LibrarySyncOrchestrator(
                 if (result.isSuccess) {
                     successCount++
                 } else {
-                    failedNames.add(folderTitle)
+                    val err = result.exceptionOrNull()
+                    if (err is CancellationException) throw err
+                    failedDetails.add(folderTitle)
                 }
             }
 
             syncStateHolder.setState(
-                if (failedNames.isEmpty()) {
+                if (failedDetails.isEmpty()) {
                     SyncState(
                         isSyncing = false,
                         current = uniqueIds.size,
@@ -84,17 +103,31 @@ class LibrarySyncOrchestrator(
                         isSyncing = false,
                         current = successCount,
                         total = uniqueIds.size,
-                        error = "批量同步完成（成功 $successCount / 失败 ${failedNames.size}：${failedNames.joinToString("、")}）"
+                        error = "批量同步完成（成功 $successCount / 失败 ${failedDetails.size}：${failedDetails.joinToString("、")}）"
                     )
                 }
             )
+            true
+        } catch (_: CancellationException) {
+            syncStateHolder.setState(
+                SyncState(isSyncing = false, message = "已取消曲库同步")
+            )
+            false
         } finally {
+            activeJobRef.compareAndSet(currentJob, null)
             syncStateHolder.releaseSyncLock()
         }
     }
 
-    suspend fun syncFavorites(mediaId: Long, aiConfig: AiConfig = AiConfig()) = withContext(Dispatchers.IO) {
-        if (!syncStateHolder.tryAcquireSyncLock()) return@withContext
+    suspend fun syncFavorites(mediaId: Long, aiConfig: AiConfig = AiConfig()): Boolean = withContext(Dispatchers.IO) {
+        if (!syncStateHolder.tryAcquireSyncLock()) {
+            syncStateHolder.setState(
+                SyncState(isSyncing = false, error = "当前正在同步或清洗曲库，请稍候再试")
+            )
+            return@withContext false
+        }
+        val currentJob = currentCoroutineContext()[Job]
+        activeJobRef.set(currentJob)
         try {
             val result = syncSingleFolderInternal(mediaId, aiConfig, progressPrefix = "")
             result.fold(
@@ -109,11 +142,12 @@ class LibrarySyncOrchestrator(
                     )
                 },
                 onFailure = { e ->
+                    if (e is CancellationException) throw e
                     Log.e(TAG, "syncFavorites error: ${e.message}", e)
                     syncStateHolder.setState(
                         SyncState(
                             isSyncing = false,
-                            error = "同步出错: ${e.message}"
+                            error = "同步失败：${UserErrorFormatter.formatThrowable(e, "请检查网络后重试")}"
                         )
                     )
                     if (sessionStore.isLoggedIn) {
@@ -121,7 +155,14 @@ class LibrarySyncOrchestrator(
                     }
                 }
             )
+            true
+        } catch (_: CancellationException) {
+            syncStateHolder.setState(
+                SyncState(isSyncing = false, message = "已取消曲库同步")
+            )
+            false
         } finally {
+            activeJobRef.compareAndSet(currentJob, null)
             syncStateHolder.releaseSyncLock()
         }
     }
@@ -140,7 +181,7 @@ class LibrarySyncOrchestrator(
             )
         )
 
-        return runCatching {
+        return try {
             val songCountsByBvid = songDao.getSongCountsByBvidOnce(mediaId).associate { it.bvid to it.songCount }
             val localVideos = videoDao.getVideosByMediaIdOnce(mediaId)
             val currentlyPendingBvids = localVideos
@@ -188,17 +229,23 @@ class LibrarySyncOrchestrator(
                 targetMediaId = mediaId
             )
 
+            val presentRemoteBvids = (diff.unchangedMedias + diff.changedOrNewMedias)
+                .filter { !isInvalidRemoteMedia(it) }
+                .map { it.bvid }
+            if (presentRemoteBvids.isNotEmpty()) {
+                preferencesStore?.unmarkIgnoredRemovals(mediaId, presentRemoteBvids)
+            }
+
             if (currentlyPendingBvids.isNotEmpty()) {
-                val activeValidToClear = (diff.unchangedMedias + diff.changedOrNewMedias)
-                    .filter { !isInvalidRemoteMedia(it) && it.bvid in currentlyPendingBvids }
-                    .map { it.bvid }
+                val activeValidToClear = presentRemoteBvids.filter { it in currentlyPendingBvids }
                 activeValidToClear.chunked(500).forEach { chunk ->
                     videoDao.clearPendingRemoval(mediaId, chunk)
                 }
             }
 
+            val ignoredRemovals = preferencesStore?.getIgnoredRemovalBvids(mediaId).orEmpty()
             val removedBvids = if (remoteMedias.isNotEmpty() || listResult.reportedTotalCount == 0) {
-                diff.removedBvids
+                diff.removedBvids.filterNot { it in ignoredRemovals }
             } else {
                 emptyList()
             }
@@ -216,8 +263,9 @@ class LibrarySyncOrchestrator(
                 .distinct()
 
             val skippedCount = diff.unchangedMedias.size
-            val removedSuffix = if (removedBvids.isNotEmpty()) {
-                "，检测到 ${removedBvids.size} 个取消收藏视频待确认"
+            val pendingNoticeCount = removedBvids.size + invalidChangedOrNewBvids.size
+            val removedSuffix = if (pendingNoticeCount > 0) {
+                "，检测到 $pendingNoticeCount 个取消收藏或失效视频待确认"
             } else {
                 ""
             }
@@ -228,7 +276,7 @@ class LibrarySyncOrchestrator(
                 } else {
                     "同步完成：收藏夹暂无视频$removedSuffix"
                 }
-                return@runCatching remoteMedias.size to msg
+                return Result.success(remoteMedias.size to msg)
             }
 
             val fetchedVideos = SyncPipeline.fetchVideoDetailsForMedias(
@@ -309,7 +357,11 @@ class LibrarySyncOrchestrator(
                     "本地清洗完成：新增/更新 ${stats.totalSongs} 首（AI接口异常: ${result.lastAiError ?: "调用失败"}，已回退本地规则$hitSuffix$skipSuffix$removedSuffix）"
             }
 
-            fetchedVideos.size to completionMessage
+            Result.success(fetchedVideos.size to completionMessage)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 

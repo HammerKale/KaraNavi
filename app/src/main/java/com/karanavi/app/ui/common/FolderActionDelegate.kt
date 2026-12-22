@@ -1,6 +1,7 @@
 package com.karanavi.app.ui.common
 
 import androidx.compose.runtime.Immutable
+import com.karanavi.app.domain.model.UserErrorFormatter
 import com.karanavi.app.domain.sync.RemoteFolderInfo
 import com.karanavi.app.data.db.dao.FolderWithStats
 import com.karanavi.app.data.repository.AccountFavFolder
@@ -8,6 +9,7 @@ import com.karanavi.app.data.repository.AppPreferencesStore
 import com.karanavi.app.data.repository.BiliAuthRepository
 import com.karanavi.app.data.repository.FolderRepository
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -78,6 +80,9 @@ class FolderActionDelegate(
     private val _accountFoldersState = MutableStateFlow(AccountFoldersUiState())
     val accountFoldersState: StateFlow<AccountFoldersUiState> = _accountFoldersState.asStateFlow()
 
+    private var previewJob: Job? = null
+    private var accountFoldersJob: Job? = null
+
     fun startFolderReconciliation() {
         scope.launch {
             val legacyId = preferencesStore.consumeLegacyMediaIdIfNeeded()
@@ -107,11 +112,12 @@ class FolderActionDelegate(
 
     fun fetchPreview(input: String) {
         val trimmed = input.trim()
+        previewJob?.cancel()
         if (trimmed.isEmpty()) {
             _previewState.value = FolderPreviewUiState(error = "请输入收藏夹链接或ml编号")
             return
         }
-        scope.launch {
+        previewJob = scope.launch {
             _previewState.value = FolderPreviewUiState(isLoading = true)
             val result = folderRepository.previewFavoriteFolder(trimmed)
             result.fold(
@@ -120,7 +126,7 @@ class FolderActionDelegate(
                 },
                 onFailure = { err ->
                     _previewState.value = FolderPreviewUiState(
-                        error = err.message?.takeIf { it.isNotBlank() } ?: "获取收藏夹信息失败，请检查网络或编号"
+                        error = UserErrorFormatter.format(err, "获取收藏夹信息失败，请检查网络或编号")
                     )
                 }
             )
@@ -128,6 +134,8 @@ class FolderActionDelegate(
     }
 
     fun resetPreview() {
+        previewJob?.cancel()
+        previewJob = null
         _previewState.value = FolderPreviewUiState()
     }
 
@@ -135,13 +143,14 @@ class FolderActionDelegate(
         if (!forceRefresh && (_accountFoldersState.value.isLoading || _accountFoldersState.value.hasLoaded)) {
             return
         }
+        accountFoldersJob?.cancel()
         if (authRepository.biliCookie.value.isBlank()) {
             _accountFoldersState.value = AccountFoldersUiState(
                 error = "请先在设置页登录Bilibili账号后再读取账号收藏夹"
             )
             return
         }
-        scope.launch {
+        accountFoldersJob = scope.launch {
             _accountFoldersState.value = _accountFoldersState.value.copy(isLoading = true, error = null)
             val result = folderRepository.fetchAccountFavoriteFolders(
                 knownMid = authRepository.biliUserMid.value,
@@ -160,7 +169,7 @@ class FolderActionDelegate(
                 onFailure = { err ->
                     _accountFoldersState.value = _accountFoldersState.value.copy(
                         isLoading = false,
-                        error = err.message?.takeIf { it.isNotBlank() } ?: "获取Bilibili收藏夹列表失败，请稍后重试"
+                        error = UserErrorFormatter.format(err, "获取Bilibili收藏夹列表失败，请稍后重试")
                     )
                 }
             )
@@ -168,6 +177,8 @@ class FolderActionDelegate(
     }
 
     fun resetAccountFoldersState() {
+        accountFoldersJob?.cancel()
+        accountFoldersJob = null
         _accountFoldersState.value = AccountFoldersUiState()
     }
 
@@ -193,7 +204,8 @@ class FolderActionDelegate(
 
     fun deleteFolder(mediaId: Long, deletePlaylistsAndHistory: Boolean = false) {
         scope.launch {
-            val remaining = folders.value.filter { it.mediaId != mediaId }
+            val allFolders = folderRepository.getAllFoldersOnce()
+            val remaining = allFolders.filter { it.mediaId != mediaId }
             val currentId = preferencesStore.activeFolderId.value
             val nextId = when {
                 remaining.isEmpty() -> AppPreferencesStore.NO_FOLDER_ID
