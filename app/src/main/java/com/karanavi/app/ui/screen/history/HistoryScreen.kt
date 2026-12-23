@@ -1,11 +1,19 @@
 package com.karanavi.app.ui.screen.history
 
 import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteSweep
@@ -30,46 +38,117 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.karanavi.app.data.db.dao.CategoryWithCount
 import com.karanavi.app.data.db.model.SongItem
+import com.karanavi.app.domain.model.DefaultVocalTrack
 import com.karanavi.app.ui.common.LocalTabChromeController
 import com.karanavi.app.ui.components.AddToPlaylistSheet
 import com.karanavi.app.ui.components.CastTopBarIconButton
 import com.karanavi.app.ui.components.DeleteSongConfirmDialog
 import com.karanavi.app.ui.components.EmptyStateView
 import com.karanavi.app.ui.components.LocalBottomBarInset
+import com.karanavi.app.ui.components.LocalDefaultVocalTrack
+import com.karanavi.app.ui.components.ScrollableListWithScrollbar
+import com.karanavi.app.ui.components.SongCard
 import com.karanavi.app.ui.components.SongEditSheet
-import com.karanavi.app.ui.components.SongListContent
 import com.karanavi.app.ui.components.VocalBindingRequest
 import com.karanavi.app.ui.components.VocalPageBindingSheet
+import com.karanavi.app.ui.components.deduplicateSongsById
+import com.karanavi.app.ui.components.resolveDefaultPlayPage
 import com.karanavi.app.ui.util.BiliPlayerLauncher
 import com.karanavi.app.ui.util.LocalSongPlaybackLauncher
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
-private fun formatPlayedTimeLabel(playedAtMs: Long?): String? {
-    if (playedAtMs == null || playedAtMs <= 0L) return null
-    val now = System.currentTimeMillis()
-    val diffMs = now - playedAtMs
-    if (diffMs < 60_000L) return "刚刚"
+internal sealed interface HistoryListItem {
+    val key: String
 
-    val calNow = Calendar.getInstance()
-    val calTarget = Calendar.getInstance().apply { timeInMillis = playedAtMs }
-    val timeFmt = SimpleDateFormat("HH:mm", Locale.US)
-    val sameYear = calNow.get(Calendar.YEAR) == calTarget.get(Calendar.YEAR)
-    val dayDiff = calNow.get(Calendar.DAY_OF_YEAR) - calTarget.get(Calendar.DAY_OF_YEAR)
-    return when {
-        sameYear && dayDiff == 0 -> "今天 ${timeFmt.format(Date(playedAtMs))}"
-        sameYear && dayDiff == 1 -> "昨天 ${timeFmt.format(Date(playedAtMs))}"
-        sameYear -> SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date(playedAtMs))
-        else -> SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(playedAtMs))
+    data class DateHeader(
+        val dateKey: String,
+        val label: String,
+        val count: Int
+    ) : HistoryListItem {
+        override val key: String = "date_$dateKey"
     }
+
+    data class SongEntry(
+        val song: SongItem,
+        val timeLabel: String?
+    ) : HistoryListItem {
+        override val key: String = "song_${song.id}"
+    }
+}
+
+internal fun groupHistorySongsByDate(
+    songs: List<SongItem>,
+    playedAtMap: Map<Long, Long>,
+    nowMs: Long = System.currentTimeMillis(),
+    timeZone: TimeZone = TimeZone.getDefault()
+): List<HistoryListItem> {
+    val uniqueSongs = deduplicateSongsById(songs)
+    if (uniqueSongs.isEmpty()) return emptyList()
+
+    val nowCal = Calendar.getInstance(timeZone).apply { timeInMillis = nowMs }
+    val yesterdayCal = (nowCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
+    val timeFmt = SimpleDateFormat("HH:mm", Locale.US).apply { this.timeZone = timeZone }
+    val targetCal = Calendar.getInstance(timeZone)
+
+    val labelsByKey = LinkedHashMap<String, String>()
+    val entriesByKey = LinkedHashMap<String, MutableList<HistoryListItem.SongEntry>>()
+
+    for (song in uniqueSongs) {
+        val playedAt = playedAtMap[song.id]
+        val (dateKey, dateLabel, timeLabel) = if (playedAt == null || playedAt <= 0L) {
+            Triple("unknown", "更早", null)
+        } else {
+            targetCal.timeInMillis = playedAt
+            val year = targetCal.get(Calendar.YEAR)
+            val month = targetCal.get(Calendar.MONTH) + 1
+            val day = targetCal.get(Calendar.DAY_OF_MONTH)
+            val dayOfYear = targetCal.get(Calendar.DAY_OF_YEAR)
+            val bucketKey = "%04d-%02d-%02d".format(Locale.US, year, month, day)
+
+            val isToday = year == nowCal.get(Calendar.YEAR) && dayOfYear == nowCal.get(Calendar.DAY_OF_YEAR)
+            val isYesterday = year == yesterdayCal.get(Calendar.YEAR) && dayOfYear == yesterdayCal.get(Calendar.DAY_OF_YEAR)
+            val label = when {
+                isToday -> "今天"
+                isYesterday -> "昨天"
+                year == nowCal.get(Calendar.YEAR) -> "${month}月${day}日"
+                else -> "${year}年${month}月${day}日"
+            }
+
+            val diffMs = nowMs - playedAt
+            val itemTime = if (diffMs in 0L until 60_000L) "刚刚" else timeFmt.format(Date(playedAt))
+            Triple(bucketKey, label, itemTime)
+        }
+
+        labelsByKey.putIfAbsent(dateKey, dateLabel)
+        entriesByKey.getOrPut(dateKey) { mutableListOf() }
+            .add(HistoryListItem.SongEntry(song = song, timeLabel = timeLabel))
+    }
+
+    val flattened = ArrayList<HistoryListItem>(uniqueSongs.size + entriesByKey.size)
+    for ((dateKey, groupEntries) in entriesByKey) {
+        flattened.add(
+            HistoryListItem.DateHeader(
+                dateKey = dateKey,
+                label = labelsByKey[dateKey].orEmpty(),
+                count = groupEntries.size
+            )
+        )
+        flattened.addAll(groupEntries)
+    }
+    return flattened
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -84,8 +163,12 @@ fun HistoryScreen(
     val playbackLauncher = LocalSongPlaybackLauncher.current
     val tabChrome = LocalTabChromeController.current
     val bottomInset = LocalBottomBarInset.current
+    val defaultVocalTrack = LocalDefaultVocalTrack.current
     val historySongs by viewModel.historySongs.collectAsStateWithLifecycle()
     val playedAtMap by viewModel.playedAtMap.collectAsStateWithLifecycle()
+    val groupedHistoryItems = remember(historySongs, playedAtMap) {
+        groupHistorySongsByDate(historySongs, playedAtMap)
+    }
 
     LaunchedEffect(tabChrome, listState) {
         tabChrome?.reportActiveListState(listState)
@@ -108,7 +191,7 @@ fun HistoryScreen(
     LaunchedEffect(scrollToTopTrigger) {
         if (scrollToTopTrigger > lastHandledScrollTrigger) {
             lastHandledScrollTrigger = scrollToTopTrigger
-            if (historySongs.isNotEmpty()) {
+            if (groupedHistoryItems.isNotEmpty()) {
                 listState.animateScrollToItem(0)
             }
         }
@@ -158,7 +241,7 @@ fun HistoryScreen(
             )
         }
     ) { innerPadding ->
-        if (historySongs.isEmpty()) {
+        if (groupedHistoryItems.isEmpty()) {
             EmptyStateView(
                 icon = Icons.Rounded.History,
                 title = "暂无唱K记录",
@@ -168,30 +251,108 @@ fun HistoryScreen(
                     .padding(bottom = bottomInset)
             )
         } else {
-            SongListContent(
-                songs = historySongs,
-                onPlaySong = { song, pageNum ->
-                    viewModel.recordPlay(song.id)
-                    playbackLauncher?.openSong(context, song, pageNum)
-                        ?: BiliPlayerLauncher.openInBilibiliClient(context, song, pageNum)
-                },
-                onStarClick = viewModel::toggleStarred,
-                onEditClick = { editingSong = it },
-                onBindVocalPages = { song, initialTrack ->
-                    vocalBindingRequest = VocalBindingRequest(song, initialTrack)
-                },
-                onAddToPlaylistClick = { addToPlaylistSong = it },
-                onRemoveFromHistoryClick = { song ->
-                    viewModel.deleteHistoryEntry(song.id)
-                    Toast.makeText(context, "已删除点歌记录", Toast.LENGTH_SHORT).show()
-                },
-                onDeleteClick = { deletingSong = it },
-                extraMetaProvider = { song -> formatPlayedTimeLabel(playedAtMap[song.id]) },
+            ScrollableListWithScrollbar(
                 listState = listState,
+                scrollbarModifier = Modifier.padding(bottom = bottomInset),
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-            )
+            ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 6.dp,
+                        bottom = 8.dp + bottomInset
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    itemsIndexed(
+                        items = groupedHistoryItems,
+                        key = { _, item -> item.key },
+                        contentType = { _, item ->
+                            when (item) {
+                                is HistoryListItem.DateHeader -> "date_header"
+                                is HistoryListItem.SongEntry -> {
+                                    (if (item.song.hasVocalVariants) 1 else 0) or
+                                        (if (item.song.pageCount > 1) 2 else 0)
+                                }
+                            }
+                        }
+                    ) { index, item ->
+                        when (item) {
+                            is HistoryListItem.DateHeader -> {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(
+                                            start = 4.dp,
+                                            end = 4.dp,
+                                            top = if (index == 0) 2.dp else 10.dp,
+                                            bottom = 1.dp
+                                        ),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = item.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "${item.count} 首",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                                    )
+                                }
+                            }
+
+                            is HistoryListItem.SongEntry -> {
+                                val song = item.song
+                                val defaultPlayPage = resolveDefaultPlayPage(song, defaultVocalTrack)
+                                SongCard(
+                                    song = song,
+                                    onPlayDefault = {
+                                        viewModel.recordPlay(song.id)
+                                        playbackLauncher?.openSong(context, song, defaultPlayPage)
+                                            ?: BiliPlayerLauncher.openInBilibiliClient(context, song, defaultPlayPage)
+                                    },
+                                    onPlayOffVocal = {
+                                        val page = song.offVocalPageNum ?: song.pageNum
+                                        viewModel.recordPlay(song.id)
+                                        playbackLauncher?.openSong(context, song, page)
+                                            ?: BiliPlayerLauncher.openInBilibiliClient(context, song, page)
+                                    },
+                                    onPlayOnVocal = {
+                                        val page = song.onVocalPageNum ?: song.pageNum
+                                        viewModel.recordPlay(song.id)
+                                        playbackLauncher?.openSong(context, song, page)
+                                            ?: BiliPlayerLauncher.openInBilibiliClient(context, song, page)
+                                    },
+                                    onLongClickOffVocal = {
+                                        vocalBindingRequest = VocalBindingRequest(song, DefaultVocalTrack.OFF_VOCAL)
+                                    },
+                                    onLongClickOnVocal = {
+                                        vocalBindingRequest = VocalBindingRequest(song, DefaultVocalTrack.ON_VOCAL)
+                                    },
+                                    onStarClick = { viewModel.toggleStarred(song) },
+                                    onEditClick = { editingSong = song },
+                                    onAddToPlaylistClick = { addToPlaylistSong = song },
+                                    onRemoveFromHistoryClick = {
+                                        viewModel.deleteHistoryEntry(song.id)
+                                        Toast.makeText(context, "已删除点歌记录", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onDeleteClick = { deletingSong = song },
+                                    extraMetaText = item.timeLabel
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

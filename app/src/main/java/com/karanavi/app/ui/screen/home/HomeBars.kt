@@ -644,12 +644,10 @@ private fun FilterChipRow(
 internal fun HomeUtilityBar(
     songCount: Int,
     pendingConfirmCount: Int,
-    trashCount: Int = 0,
     isSelectionMode: Boolean,
     canToggleSelection: Boolean,
     showQuickBiliSearch: Boolean = false,
     onDuplicateClick: () -> Unit,
-    onTrashClick: () -> Unit = {},
     onQuickBiliSearch: () -> Unit = {},
     onRandomPlay: () -> Unit,
     onToggleSelectionMode: () -> Unit
@@ -695,32 +693,6 @@ internal fun HomeUtilityBar(
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    }
-                }
-            } else if (trashCount > 0 && !isSelectionMode && canToggleSelection) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onTrashClick)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text(
-                            text = "回收站 $trashCount",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }

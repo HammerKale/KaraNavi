@@ -40,6 +40,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -203,36 +204,24 @@ fun PlaylistScreen(
                         },
                         actions = {
                             CastTopBarIconButton()
-                            Surface(
-                                onClick = { showCreateDialog = true },
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.padding(end = 12.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "新建歌单",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-                            }
                         },
                         windowInsets = WindowInsets(0, 0, 0, 0),
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = MaterialTheme.colorScheme.background
                         )
                     )
+                }
+            },
+            floatingActionButton = {
+                if (activePlaylist == null) {
+                    FloatingActionButton(
+                        onClick = { showCreateDialog = true },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.padding(bottom = bottomInset)
+                    ) {
+                        Icon(imageVector = Icons.Rounded.Add, contentDescription = "新建歌单")
+                    }
                 }
             }
         ) { innerPadding ->
@@ -288,14 +277,7 @@ fun PlaylistScreen(
                 EmptyStateView(
                     icon = Icons.AutoMirrored.Rounded.QueueMusic,
                     title = "还没有自建歌单",
-                    subtitle = "点击右上角或下方按钮新建你的专属 KTV 歌单",
-                    actionContent = {
-                        Button(onClick = { showCreateDialog = true }) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("新建歌单")
-                        }
-                    },
+                    subtitle = "点击右下角新建你的专属 KTV 歌单",
                     modifier = Modifier
                         .padding(innerPadding)
                         .padding(bottom = bottomInset)
@@ -311,7 +293,7 @@ fun PlaylistScreen(
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp + bottomInset),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 84.dp + bottomInset),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(playlists, key = { it.id }, contentType = { "playlist_card" }) { pl ->

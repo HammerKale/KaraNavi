@@ -25,6 +25,8 @@ import com.karanavi.app.ui.components.deduplicateSongsById
 import com.karanavi.app.ui.components.pickNextRandomSong
 import com.karanavi.app.ui.components.resolveDefaultPlayPage
 import com.karanavi.app.ui.screen.category.CategoryViewModel
+import com.karanavi.app.ui.screen.history.HistoryListItem
+import com.karanavi.app.ui.screen.history.groupHistorySongsByDate
 import com.karanavi.app.ui.screen.home.HomeViewModel
 import com.karanavi.app.ui.screen.home.QuickFilter
 import com.karanavi.app.ui.screen.home.SongSortOption
@@ -37,6 +39,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Calendar
+import java.util.TimeZone
 import kotlin.random.Random
 
 class DomainAndFilterTest {
@@ -812,6 +816,48 @@ class DomainAndFilterTest {
             durationMs = 205_000L
         )
         assertTrue(didlWithDuration.contains("duration=\"0:03:25\""))
+    }
+
+    @Test
+    fun historyDateGrouping_insertsDateHeadersAndFormatsTimes() {
+        val tz = TimeZone.getTimeZone("Asia/Tokyo")
+        fun ts(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int = 0): Long {
+            return Calendar.getInstance(tz).apply {
+                set(Calendar.YEAR, year)
+                set(Calendar.MONTH, month - 1)
+                set(Calendar.DAY_OF_MONTH, day)
+                set(Calendar.HOUR_OF_DAY, hour)
+                set(Calendar.MINUTE, minute)
+                set(Calendar.SECOND, second)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        }
+
+        val now = ts(2026, 1, 1, 15, 0, 30)
+        val s1 = sampleSongItem(id = 1L, name = "Song1", artist = "A", lang = SongLanguage.JAPANESE.label)
+        val s2 = sampleSongItem(id = 2L, name = "Song2", artist = "A", lang = SongLanguage.JAPANESE.label)
+        val s3 = sampleSongItem(id = 3L, name = "Song3", artist = "B", lang = SongLanguage.MANDARIN.label)
+        val s4 = sampleSongItem(id = 4L, name = "Song4", artist = "C", lang = SongLanguage.ENGLISH.label)
+
+        val grouped = groupHistorySongsByDate(
+            songs = listOf(s1, s2, s3, s4),
+            playedAtMap = mapOf(
+                1L to ts(2026, 1, 1, 15, 0, 0),   // 今天 (30s ago -> 刚刚)
+                2L to ts(2026, 1, 1, 10, 15, 0),  // 今天 (10:15)
+                3L to ts(2025, 12, 31, 22, 40, 0), // 跨年昨天 (昨天, 22:40)
+                4L to ts(2025, 11, 5, 9, 5, 0)    // 去年其他日期 (2025年11月5日, 09:05)
+            ),
+            nowMs = now,
+            timeZone = tz
+        )
+
+        val headers = grouped.filterIsInstance<HistoryListItem.DateHeader>()
+        assertEquals(listOf("今天", "昨天", "2025年11月5日"), headers.map { it.label })
+        assertEquals(listOf(2, 1, 1), headers.map { it.count })
+
+        val entries = grouped.filterIsInstance<HistoryListItem.SongEntry>()
+        assertEquals(listOf("刚刚", "10:15", "22:40", "09:05"), entries.map { it.timeLabel })
+        assertEquals(7, grouped.size)
     }
 
     private fun sampleSongItem(

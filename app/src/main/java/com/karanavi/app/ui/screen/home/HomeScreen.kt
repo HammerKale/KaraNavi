@@ -143,7 +143,6 @@ fun HomeScreen(
     val songs by viewModel.songs.collectAsStateWithLifecycle()
     val bvidCounts by viewModel.bvidCounts.collectAsStateWithLifecycle()
     val pendingConfirmCount by viewModel.pendingConfirmCount.collectAsStateWithLifecycle()
-    val trashSongsForUtility by viewModel.trashSongs.collectAsStateWithLifecycle()
     val selectedFilter by viewModel.selectedFilter.collectAsStateWithLifecycle()
     val selectedLanguage by viewModel.selectedLanguage.collectAsStateWithLifecycle()
     val sortState by viewModel.sortState.collectAsStateWithLifecycle()
@@ -662,16 +661,14 @@ fun HomeScreen(
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
 
-                    // 数量统计 + 重复提示/回收站 + 搜B站/随机/多选工具栏
+                    // 数量统计 + 重复提示 + 搜B站/随机/多选工具栏
                     HomeUtilityBar(
                         songCount = songs.size,
                         pendingConfirmCount = if (!isSelectionMode && !isAllFoldersMode) pendingConfirmCount else 0,
-                        trashCount = if (!isSelectionMode && !isAllFoldersMode) trashSongsForUtility.size else 0,
                         isSelectionMode = isSelectionMode,
                         canToggleSelection = !isAllFoldersMode,
                         showQuickBiliSearch = isSearchQueryNotBlank && !showInPlaceBiliSearch,
                         onDuplicateClick = { showDuplicateSheet = true },
-                        onTrashClick = { showTrashSheet = true },
                         onQuickBiliSearch = viewModel::triggerBiliSearch,
                         onRandomPlay = {
                             val picked = pickNextRandomSong(songs)
