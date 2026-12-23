@@ -9,8 +9,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,10 +22,10 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.CastConnected
-import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Tune
@@ -47,7 +45,6 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -117,8 +114,7 @@ internal fun PlaybackCastSettingsHost(viewModel: SettingsViewModel) {
 internal fun BiliAccountSectionHost(
     viewModel: SettingsViewModel,
     onOpenQrLogin: () -> Unit,
-    onOpenCookieInput: () -> Unit,
-    onOpenImportFolders: () -> Unit
+    onOpenCookieInput: () -> Unit
 ) {
     val biliCookie by viewModel.biliCookie.collectAsStateWithLifecycle()
     val biliUserSummary by viewModel.biliUserSummary.collectAsStateWithLifecycle()
@@ -140,7 +136,6 @@ internal fun BiliAccountSectionHost(
         accountFeedback = accountFeedback,
         onOpenQrLogin = onOpenQrLogin,
         onOpenCookieInput = onOpenCookieInput,
-        onOpenImportFolders = onOpenImportFolders,
         onRequestLogout = { showLogoutConfirm = true }
     )
 
@@ -468,7 +463,6 @@ private fun PlaybackCastSection(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BiliAccountSection(
     biliCookie: String,
@@ -480,7 +474,6 @@ private fun BiliAccountSection(
     accountFeedback: TestFeedback?,
     onOpenQrLogin: () -> Unit,
     onOpenCookieInput: () -> Unit,
-    onOpenImportFolders: () -> Unit,
     onRequestLogout: () -> Unit
 ) {
     val isLoggedIn = biliCookie.isNotBlank()
@@ -490,7 +483,7 @@ private fun BiliAccountSection(
     SettingsCard(
         icon = Icons.Rounded.AccountCircle,
         title = "Bilibili 登录状态",
-        subtitle = "登录后可同步私有收藏夹、一键导入账号收藏夹，并解锁 720P 高清投屏取流"
+        subtitle = "登录后可同步私有收藏夹，并解锁 720P 高清投屏取流"
     ) {
         Surface(
             shape = RoundedCornerShape(12.dp),
@@ -573,23 +566,22 @@ private fun BiliAccountSection(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        Row(
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Button(
                 onClick = onOpenQrLogin,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 modifier = Modifier
-                    .weight(1f)
-                    .height(40.dp)
+                    .fillMaxWidth()
+                    .height(42.dp)
             ) {
                 Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = if (isLoggedIn) "重新扫码" else "扫码登录",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis
@@ -597,56 +589,39 @@ private fun BiliAccountSection(
             }
             FilledTonalButton(
                 onClick = onOpenCookieInput,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 modifier = Modifier
-                    .weight(1f)
-                    .height(40.dp)
+                    .fillMaxWidth()
+                    .height(42.dp)
             ) {
                 Icon(Icons.Rounded.VpnKey, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = if (isLoggedIn) "更新 Cookie" else "配置 Cookie",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-        }
-
-        if (isLoggedIn) {
-            Spacer(modifier = Modifier.height(8.dp))
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
+            if (isLoggedIn) {
                 OutlinedButton(
-                    onClick = onOpenImportFolders,
-                    enabled = !isCookieExpired,
+                    onClick = onRequestLogout,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    modifier = Modifier.height(40.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp)
                 ) {
-                    Icon(Icons.Rounded.FolderCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "导入账号收藏夹",
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-                TextButton(
-                    onClick = onRequestLogout,
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    modifier = Modifier.height(40.dp)
-                ) {
-                    Text(
                         text = "退出登录",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
-                        softWrap = false
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

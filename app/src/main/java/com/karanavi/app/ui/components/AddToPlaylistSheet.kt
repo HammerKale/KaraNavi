@@ -88,7 +88,7 @@ fun AddToPlaylistSheet(
                     value = newPlaylistName,
                     onValueChange = { newPlaylistName = it },
                     label = { Text("新建歌单并加入") },
-                    placeholder = { Text("例如：KTV 必唱、热场精选") },
+                    placeholder = { Text("例如：豪俊金曲、司凤合集") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { submitCreate() }),

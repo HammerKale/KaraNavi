@@ -727,7 +727,7 @@ private fun PlaylistNameDialog(
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                placeholder = { Text("例如：KTV 必唱、热场精选") },
+                placeholder = { Text("例如：豪俊金曲、司凤合集") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )

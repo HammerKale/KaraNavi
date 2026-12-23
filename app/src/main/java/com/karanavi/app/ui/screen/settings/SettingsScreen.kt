@@ -337,9 +337,6 @@ fun SettingsScreen(
                                 onOpenCookieInput = {
                                     viewModel.clearCookieVerifyError()
                                     showCookieInputSheet = true
-                                },
-                                onOpenImportFolders = {
-                                    showPostLoginImportDialog = true
                                 }
                             )
                         }
