@@ -8,6 +8,8 @@ import com.karanavi.app.data.db.entity.VideoEntity
 import com.karanavi.app.data.db.model.SongItem
 import com.karanavi.app.domain.dedup.DuplicateGroupAssigner
 import com.karanavi.app.domain.dedup.DuplicateKeyItem
+import com.karanavi.app.domain.model.VideoPageInfo
+import com.karanavi.app.domain.sync.FavoriteRemoteGateway
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -21,7 +23,8 @@ import kotlinx.coroutines.withContext
  */
 class SongRepository(
     private val db: AppDatabase,
-    private val preferencesStore: AppPreferencesStore? = null
+    private val preferencesStore: AppPreferencesStore? = null,
+    private val favoriteGateway: FavoriteRemoteGateway? = null
 ) {
     private val videoDao = db.videoDao()
     private val songDao = db.songDao()
@@ -140,6 +143,36 @@ class SongRepository(
             songDao.updateSong(updated)
             categoryDao.updateSongCategories(songId, categoryIds)
             songDao.refreshMinCategoryNameForSongs(listOf(songId))
+        }
+    }
+
+    suspend fun fetchVideoPages(bvid: String): List<VideoPageInfo> = withContext(Dispatchers.IO) {
+        val trimmed = bvid.trim()
+        if (trimmed.isEmpty()) return@withContext emptyList()
+        favoriteGateway?.fetchVideoPages(trimmed).orEmpty()
+    }
+
+    suspend fun updateVocalPageBinding(
+        songId: Long,
+        offVocalPageNum: Int,
+        onVocalPageNum: Int,
+        fetchedPageCount: Int = 0
+    ) = withContext(Dispatchers.IO) {
+        if (offVocalPageNum <= 0 || onVocalPageNum <= 0 || offVocalPageNum == onVocalPageNum) return@withContext
+        db.withTransaction {
+            val song = songDao.getSongById(songId) ?: return@withTransaction
+            val updated = song.copy(
+                hasVocalVariants = true,
+                offVocalPageNum = offVocalPageNum,
+                onVocalPageNum = onVocalPageNum,
+                isManuallyEdited = true
+            )
+            songDao.updateSong(updated)
+            val video = videoDao.getVideoByBvid(song.mediaId, song.bvid)
+            val maxPage = maxOf(fetchedPageCount, offVocalPageNum, onVocalPageNum)
+            if (video != null && maxPage > video.pageCount) {
+                videoDao.upsertVideo(video.copy(pageCount = maxPage))
+            }
         }
     }
 

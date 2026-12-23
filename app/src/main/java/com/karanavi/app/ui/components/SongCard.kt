@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -65,7 +66,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -89,6 +92,8 @@ fun SongCard(
     onPlayDefault: () -> Unit,
     onPlayOffVocal: () -> Unit = onPlayDefault,
     onPlayOnVocal: () -> Unit = onPlayDefault,
+    onLongClickOffVocal: (() -> Unit)? = null,
+    onLongClickOnVocal: (() -> Unit)? = null,
     onStarClick: () -> Unit,
     onEditClick: () -> Unit,
     onAddToPlaylistClick: (() -> Unit)? = null,
@@ -321,12 +326,14 @@ fun SongCard(
                         VocalTrackPill(
                             text = "伴奏",
                             emphasized = true,
-                            onClick = onPlayOffVocal
+                            onClick = onPlayOffVocal,
+                            onLongClick = if (allowEdit) onLongClickOffVocal else null
                         )
                         VocalTrackPill(
                             text = "原唱",
                             emphasized = false,
-                            onClick = onPlayOnVocal
+                            onClick = onPlayOnVocal,
+                            onLongClick = if (allowEdit) onLongClickOnVocal else null
                         )
                     } else {
                         FilledTonalIconButton(
@@ -418,6 +425,19 @@ fun SongCard(
                                         }
                                     )
                                 }
+                                if (allowEdit && (song.hasVocalVariants || song.pageCount > 1)) {
+                                    val bindHandler = onLongClickOnVocal ?: onLongClickOffVocal
+                                    if (bindHandler != null) {
+                                        DropdownMenuItem(
+                                            text = { Text("绑定原唱/伴奏分P") },
+                                            leadingIcon = { Icon(Icons.Rounded.SwapHoriz, contentDescription = null) },
+                                            onClick = {
+                                                showMenu = false
+                                                bindHandler()
+                                            }
+                                        )
+                                    }
+                                }
                                 if (allowEdit) {
                                     DropdownMenuItem(
                                         text = { Text("编辑歌曲信息") },
@@ -495,21 +515,40 @@ fun SongCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun VocalTrackPill(
     text: String,
     emphasized: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
 ) {
+    val haptic = LocalHapticFeedback.current
+    val interactionModifier = if (onLongClick != null) {
+        Modifier
+            .clip(SongCardShape)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                }
+            )
+    } else {
+        Modifier
+            .clip(SongCardShape)
+            .clickable(onClick = onClick)
+    }
     Surface(
-        onClick = onClick,
         shape = SongCardShape,
         color = if (emphasized) {
             MaterialTheme.colorScheme.primaryContainer
         } else {
             MaterialTheme.colorScheme.surfaceContainerHigh
         },
-        modifier = Modifier.semantics { contentDescription = "播放$text" }
+        modifier = interactionModifier.semantics {
+            contentDescription = if (onLongClick != null) "播放$text，长按可重新绑定分P" else "播放$text"
+        }
     ) {
         Box(
             modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),

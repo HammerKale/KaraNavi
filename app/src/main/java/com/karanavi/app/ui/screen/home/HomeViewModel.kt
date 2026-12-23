@@ -394,6 +394,22 @@ class HomeViewModel(
         categoryIds: List<Long>
     ) = songActionDelegate.updateSong(songId, songName, artist, language, categoryIds)
 
+    suspend fun fetchVideoPages(bvid: String) = songActionDelegate.fetchVideoPages(bvid)
+
+    fun updateVocalPageBinding(
+        songId: Long,
+        offVocalPageNum: Int,
+        onVocalPageNum: Int,
+        fetchedPageCount: Int = 0,
+        onDone: () -> Unit = {}
+    ) = songActionDelegate.updateVocalPageBinding(
+        songId = songId,
+        offVocalPageNum = offVocalPageNum,
+        onVocalPageNum = onVocalPageNum,
+        fetchedPageCount = fetchedPageCount,
+        onDone = onDone
+    )
+
     suspend fun getCategoryIdsForSong(songId: Long): List<Long> =
         songActionDelegate.getCategoryIdsForSong(songId)
 

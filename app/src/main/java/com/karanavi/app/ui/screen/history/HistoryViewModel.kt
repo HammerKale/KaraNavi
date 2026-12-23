@@ -77,6 +77,22 @@ class HistoryViewModel(
         categoryIds: List<Long>
     ) = songActionDelegate.updateSong(songId, songName, artist, language, categoryIds)
 
+    suspend fun fetchVideoPages(bvid: String) = songActionDelegate.fetchVideoPages(bvid)
+
+    fun updateVocalPageBinding(
+        songId: Long,
+        offVocalPageNum: Int,
+        onVocalPageNum: Int,
+        fetchedPageCount: Int = 0,
+        onDone: () -> Unit = {}
+    ) = songActionDelegate.updateVocalPageBinding(
+        songId = songId,
+        offVocalPageNum = offVocalPageNum,
+        onVocalPageNum = onVocalPageNum,
+        fetchedPageCount = fetchedPageCount,
+        onDone = onDone
+    )
+
     fun addSongToPlaylist(playlistId: Long, songId: Long, onDone: () -> Unit = {}) =
         songActionDelegate.addSongToPlaylist(playlistId, songId, onDone)
 

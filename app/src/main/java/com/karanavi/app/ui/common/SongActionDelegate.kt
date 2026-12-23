@@ -9,6 +9,7 @@ import com.karanavi.app.data.repository.PlaylistRepository
 import com.karanavi.app.data.repository.RemoteFavDealResult
 import com.karanavi.app.data.repository.SongRepository
 import com.karanavi.app.domain.model.UserErrorFormatter
+import com.karanavi.app.domain.model.VideoPageInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -106,6 +107,27 @@ class SongActionDelegate(
     ) {
         launchSafe {
             songRepository.updateSongDetails(songId, songName, artist, language, categoryIds)
+        }
+    }
+
+    suspend fun fetchVideoPages(bvid: String): List<VideoPageInfo> =
+        songRepository.fetchVideoPages(bvid)
+
+    fun updateVocalPageBinding(
+        songId: Long,
+        offVocalPageNum: Int,
+        onVocalPageNum: Int,
+        fetchedPageCount: Int = 0,
+        onDone: () -> Unit = {}
+    ) {
+        launchSafe {
+            songRepository.updateVocalPageBinding(
+                songId = songId,
+                offVocalPageNum = offVocalPageNum,
+                onVocalPageNum = onVocalPageNum,
+                fetchedPageCount = fetchedPageCount
+            )
+            onDone()
         }
     }
 

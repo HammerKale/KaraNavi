@@ -141,7 +141,11 @@ class AppContainer(
     }
 
     val songRepository: SongRepository by lazy {
-        SongRepository(db = database, preferencesStore = preferencesStore)
+        SongRepository(
+            db = database,
+            preferencesStore = preferencesStore,
+            favoriteGateway = favoriteRemoteGateway
+        )
     }
 
     val categoryRepository: CategoryRepository by lazy {

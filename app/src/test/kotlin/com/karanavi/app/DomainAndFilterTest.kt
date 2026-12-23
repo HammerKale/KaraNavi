@@ -110,6 +110,89 @@ class DomainAndFilterTest {
     }
 
     @Test
+    fun vocalSplitDetector_resolvesBv1Zm4y137nuAndMultiPageVariantsAccurately() {
+        // 真实案例 BV1Zm4y137nu：P1 未打标原唱，P2 instrumental，P3 live，应将原唱绑到 P1 而非 P2 或 P3
+        val bv1Zm4y137nu = VocalSplitDetector.parsePages(
+            "【卡拉OK字幕】 彩花の契り 碧蓝幻想角色曲",
+            listOf(
+                VideoPageInfo(cid = 1290681595L, page = 1, part = "彩花の契り", duration = 275),
+                VideoPageInfo(cid = 1290685511L, page = 2, part = "彩花の契り(instrumental)", duration = 275),
+                VideoPageInfo(cid = 42600303225L, page = 3, part = "彩花の契り(live)", duration = 275)
+            )
+        )
+        assertEquals(1, bv1Zm4y137nu.size)
+        val mainEntry = bv1Zm4y137nu.first()
+        assertTrue(mainEntry.hasVocalVariants)
+        assertEquals(1, mainEntry.onVocalPageNum)
+        assertEquals(2, mainEntry.offVocalPageNum)
+
+        // 4P 含升降调与和声变体时，优先挑选标准原调纯伴奏与标准原唱
+        val keyAndChorus = VocalSplitDetector.parsePages(
+            "夜に駆ける KTV",
+            listOf(
+                VideoPageInfo(cid = 501L, page = 1, part = "夜に駆ける (Off Vocal 降2key)", duration = 260),
+                VideoPageInfo(cid = 502L, page = 2, part = "夜に駆ける (Off Vocal 带和声)", duration = 260),
+                VideoPageInfo(cid = 503L, page = 3, part = "夜に駆ける (Off Vocal)", duration = 260),
+                VideoPageInfo(cid = 504L, page = 4, part = "夜に駆ける (On Vocal)", duration = 260)
+            )
+        )
+        assertEquals(1, keyAndChorus.size)
+        assertTrue(keyAndChorus.first().hasVocalVariants)
+        assertEquals(3, keyAndChorus.first().offVocalPageNum)
+        assertEquals(4, keyAndChorus.first().onVocalPageNum)
+
+        // 兼容日语 オフボ / オンボ 与 ボーカルなし / ボーカルあり 标注
+        val jpTags = VocalSplitDetector.parsePages(
+            "アイドル ニコカラ",
+            listOf(
+                VideoPageInfo(cid = 601L, page = 1, part = "アイドル オンボ", duration = 215),
+                VideoPageInfo(cid = 602L, page = 2, part = "アイドル オフボ", duration = 215)
+            )
+        )
+        assertEquals(1, jpTags.size)
+        assertTrue(jpTags.first().hasVocalVariants)
+        assertEquals(1, jpTags.first().onVocalPageNum)
+        assertEquals(2, jpTags.first().offVocalPageNum)
+
+        // 伴奏+导唱 属于伴奏变体，不应被误判为原唱而把未打标原曲反绑成伴奏
+        val guideOffVocal = VocalSplitDetector.parsePages(
+            "红莲华",
+            listOf(
+                VideoPageInfo(cid = 651L, page = 1, part = "红莲华", duration = 240),
+                VideoPageInfo(cid = 652L, page = 2, part = "红莲华 (伴奏+导唱)", duration = 240)
+            )
+        )
+        assertEquals(1, guideOffVocal.size)
+        assertTrue(guideOffVocal.first().hasVocalVariants)
+        assertEquals(1, guideOffVocal.first().onVocalPageNum)
+        assertEquals(2, guideOffVocal.first().offVocalPageNum)
+
+        // 3P 全为不同调性的纯伴奏视频：不应伪造指向伴奏的「原唱」按钮
+        val allOffVocal = VocalSplitDetector.parsePages(
+            "晴天 伴奏合集",
+            listOf(
+                VideoPageInfo(cid = 701L, page = 1, part = "晴天 原调伴奏", duration = 260),
+                VideoPageInfo(cid = 702L, page = 2, part = "晴天 降2key伴奏", duration = 260),
+                VideoPageInfo(cid = 703L, page = 3, part = "晴天 升2key伴奏", duration = 260)
+            )
+        )
+        assertEquals(3, allOffVocal.size)
+        assertTrue(allOffVocal.none { it.hasVocalVariants })
+
+        // 多首不同歌曲的 3P 合集（其中一首恰好含 instrumental）不应误合并
+        val multiSongCompilation = VocalSplitDetector.parsePages(
+            "动漫歌曲精选",
+            listOf(
+                VideoPageInfo(cid = 801L, page = 1, part = "红莲华", duration = 240),
+                VideoPageInfo(cid = 802L, page = 2, part = "青鸟 (instrumental)", duration = 215),
+                VideoPageInfo(cid = 803L, page = 3, part = "残酷天使的行动纲领", duration = 245)
+            )
+        )
+        assertEquals(3, multiSongCompilation.size)
+        assertTrue(multiSongCompilation.none { it.hasVocalVariants })
+    }
+
+    @Test
     fun duplicateDetector_groupsSameNormalizedSongTitle() {
         val songA = SongEntity(
             id = 1L,

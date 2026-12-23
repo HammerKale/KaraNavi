@@ -60,6 +60,7 @@ fun SongListContent(
     onPlaySong: (song: SongItem, pageNum: Int?) -> Unit,
     onStarClick: (SongItem) -> Unit,
     onEditClick: (SongItem) -> Unit,
+    onBindVocalPages: ((song: SongItem, initialTrack: DefaultVocalTrack) -> Unit)? = null,
     onAddToPlaylistClick: ((SongItem) -> Unit)? = null,
     onRemoveFromPlaylistClick: ((SongItem) -> Unit)? = null,
     onRemoveFromHistoryClick: ((SongItem) -> Unit)? = null,
@@ -126,6 +127,12 @@ fun SongListContent(
                     onPlayDefault = { onPlaySong(song, defaultPlayPage) },
                     onPlayOffVocal = { onPlaySong(song, song.offVocalPageNum ?: song.pageNum) },
                     onPlayOnVocal = { onPlaySong(song, song.onVocalPageNum ?: song.pageNum) },
+                    onLongClickOffVocal = onBindVocalPages?.let { handler ->
+                        { handler(song, DefaultVocalTrack.OFF_VOCAL) }
+                    },
+                    onLongClickOnVocal = onBindVocalPages?.let { handler ->
+                        { handler(song, DefaultVocalTrack.ON_VOCAL) }
+                    },
                     onStarClick = { onStarClick(song) },
                     onEditClick = { onEditClick(song) },
                     onAddToPlaylistClick = onAddToPlaylistClick?.let { handler -> { handler(song) } },

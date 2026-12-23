@@ -118,6 +118,8 @@ import com.karanavi.app.ui.components.SongEditSheet
 import com.karanavi.app.ui.components.SongListContent
 import com.karanavi.app.ui.components.SyncBanner
 import com.karanavi.app.ui.components.TrashBinSheet
+import com.karanavi.app.ui.components.VocalBindingRequest
+import com.karanavi.app.ui.components.VocalPageBindingSheet
 import com.karanavi.app.ui.components.pickNextRandomSong
 import com.karanavi.app.ui.util.BiliPlayerLauncher
 import com.karanavi.app.ui.util.LocalDlnaCastManager
@@ -166,6 +168,7 @@ fun HomeScreen(
 
     var editingSong by remember { mutableStateOf<SongItem?>(null) }
     var editingSongCategoryIds by remember { mutableStateOf<List<Long>>(emptyList()) }
+    var vocalBindingRequest by remember { mutableStateOf<VocalBindingRequest?>(null) }
     var deletingSong by remember { mutableStateOf<SongItem?>(null) }
     var readOnlyTargetSong by remember { mutableStateOf<SongItem?>(null) }
     var playlistTargetSongIds by remember { mutableStateOf<List<Long>?>(null) }
@@ -564,6 +567,13 @@ fun HomeScreen(
                                 editingSong = song
                             }
                         },
+                        onBindVocalPages = { song, initialTrack ->
+                            if (isAllFoldersMode) {
+                                readOnlyTargetSong = song
+                            } else {
+                                vocalBindingRequest = VocalBindingRequest(song, initialTrack)
+                            }
+                        },
                         onAddToPlaylistClick = { song -> playlistTargetSongIds = listOf(song.id) },
                         onDeleteClick = { song ->
                             if (isAllFoldersMode) {
@@ -807,6 +817,30 @@ fun HomeScreen(
                 viewModel.updateSong(song.id, songName, artist, language, categoryIds)
                 editingSong = null
                 Toast.makeText(context, "已更新歌曲信息", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    vocalBindingRequest?.let { req ->
+        VocalPageBindingSheet(
+            song = req.song,
+            initialTrack = req.initialTrack,
+            onFetchPages = viewModel::fetchVideoPages,
+            onPreviewPage = { pageNum ->
+                playbackLauncher?.openSong(context, req.song, pageNum)
+                    ?: BiliPlayerLauncher.openInBilibiliClient(context, req.song, pageNum)
+            },
+            onDismiss = { vocalBindingRequest = null },
+            onSave = { offPage, onPage, fetchedCount ->
+                viewModel.updateVocalPageBinding(
+                    songId = req.song.id,
+                    offVocalPageNum = offPage,
+                    onVocalPageNum = onPage,
+                    fetchedPageCount = fetchedCount
+                ) {
+                    vocalBindingRequest = null
+                    Toast.makeText(context, "已绑定：原唱 P$onPage · 伴奏 P$offPage", Toast.LENGTH_SHORT).show()
+                }
             }
         )
     }
